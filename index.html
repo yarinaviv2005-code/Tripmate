@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TRIPMATE</title>
+<meta name="theme-color" content="#f9f7f0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TRIPMATE">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f9f7f0;--card:#fff;--ink:#12281f;--deep:#0d2e21;--mut:#7a857f;--line:#e7e4da;--lime:#c8ef72;--mint:#d6edda;--sand:#f1efe6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Heebo,system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:calc(14px + env(safe-area-inset-top)) 16px 110px}
+h1{font-size:28px;font-weight:800;margin:4px 0}h2{font-size:19px;margin:26px 0 10px}
+.top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px;direction:ltr}
+.logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:19px}.logo i{background:var(--deep);color:var(--lime);border-radius:9px;padding:5px;display:flex}
+.kicker{font-size:11px;letter-spacing:.18em;color:var(--mut);direction:ltr;text-align:right}
+.mut{color:var(--mut);font-size:14px}.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin:10px 0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:8px 12px;cursor:pointer}
+button.p{background:var(--deep);border-color:var(--deep);color:#fff;font-weight:700}
+input,select,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:11px;background:var(--bg);font-size:16px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--deep);flex:none}
+label{display:block;margin:10px 0;font-size:14px;color:var(--mut)}
+.hero{position:relative;border-radius:22px;overflow:hidden;color:#fff;min-height:400px;display:flex;flex-direction:column;justify-content:flex-end;padding:18px;background:#12394a center/cover}
+.hero>svg{position:absolute;inset:0;width:100%;height:100%}.hero>*:not(svg){position:relative}
+.hero .big{font-size:44px;font-weight:800;line-height:1.05;margin:8px 0;text-shadow:0 2px 12px #0006}
+.hero button{align-self:flex-start;background:var(--lime);border:0;color:var(--deep);font-weight:800;margin:6px 0 14px}
+.count{background:#f1efe6ee;color:var(--ink);border-radius:15px;padding:10px 16px}.count b{font-size:34px}
+.av{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.c0{background:#d6edda}.c1{background:#fbdcdc}.c2{background:#fde8c4}.c3{background:#e7e2fb}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tiles button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 2px;font-size:12px;font-weight:700;border-radius:15px}
+.tiles i{border-radius:10px;padding:7px;display:flex}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid .card{margin:0;text-align:center}
+.chips{display:flex;gap:7px;margin:14px 0;overflow-x:auto}.chips{flex-wrap:wrap}.chips button{white-space:nowrap;flex:1 0 22%}.chips button[aria-pressed=true]{background:var(--deep);color:#fff}
+.tag{background:var(--mint);border-radius:7px;font-size:12px;padding:3px 8px;white-space:nowrap}
+.bar{height:6px;background:var(--sand);border-radius:6px;margin-top:8px}.bar span{display:block;height:100%;background:var(--deep);border-radius:6px}
+.done strong{text-decoration:line-through;color:var(--mut)}
+.num{font-size:32px;font-weight:800}
+.dark{background:var(--deep);color:#fff;border:0}.dark .mut{color:#b9ccc2}
+nav[hidden]{display:none}nav{position:fixed;bottom:0;inset-inline:0;display:flex;gap:4px;background:#fff;border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--mut);padding:8px 0;border-radius:14px}
+nav button[aria-current=page]{background:var(--mint);color:var(--deep);font-weight:700}
+dialog{width:min(94vw,480px);border:0;border-radius:20px;background:#fff;color:var(--ink)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;margin-top:10px}.cal button{display:flex;flex-direction:column;align-items:center;justify-content:space-between;height:54px;padding:3px 0;border-radius:9px;min-width:0}.cal b{font-size:13px}.cal .sel{border:2px solid var(--deep)}.cal .now{background:var(--lime)}.ic{font-size:10px;height:14px;line-height:14px;white-space:nowrap}.bands{display:flex;width:100%;height:7px;gap:1px;padding:0 2px}.bands i{flex:1;border-radius:4px}.bands .c0{background:#3f9d6b}.bands .c1{background:#d9707a}.bands .c2{background:#dfa33a}.bands .c3{background:#7d6fc4}.bands .idea{opacity:.35}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><button id="out" hidden>יציאה</button><div class="logo">TRIPMATE.<i><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></i></div></div>
+<div id="status" class="mut" role="status"></div>
+<div id="view"></div>
+</main>
+<nav id="nav" hidden></nav>
+<dialog id="dlg"><form id="form"></form></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
