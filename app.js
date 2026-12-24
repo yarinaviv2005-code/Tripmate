@@ -15,6 +15,7 @@ const sum=l=>l.reduce((s,r)=>s+r.data.ils,0);
 
 const CUR=['ILS','USD','ARS','BRL','PEN','BOB','CLP','COP'];
 const MONEY=[['amount','סכום','number',1],['cur','מטבע',CUR],['rate','כמה ₪ שווה יחידה אחת (ריק = שער אוטומטי)','number'],['date','תאריך','date']];
+const CATS=[['אוכל','🍽️'],['לינה','🛏️'],['תחבורה','🚌'],['אטרקציות','🎟️'],['בילויים','🍻'],['קניות','🛍️'],['אחר','➕']];
 const KINDS={
  gear:{shared:false,title:'פריט ציוד',f:()=>[['text','מה','text',1],['note','הערות','area']]},
  mytask:{shared:false,title:'משימה אישית',f:()=>[['text','מה','text',1],['date','עד מתי','date'],['note','הערות','area']]},
@@ -24,7 +25,7 @@ const KINDS={
  sos:{shared:false,title:'פרט לחירום',f:()=>[['text','מה (איש קשר, ביטוח, אלרגיה, סוג דם)','text',1],['note','הפרטים','area',1]]},
  diary:{shared:false,title:'דף ביומן',f:()=>[['date','תאריך','date',1],['text','כותרת','text',1],['note','מה קרה היום','area']]},
  cash:{shared:false,title:'כסף שיש לי',f:()=>[['what','איפה (מזומן, כרטיס, חיסכון)','text',1],...MONEY]},
- myexp:{shared:false,title:'הוצאה אישית',f:()=>[['what','על מה','text',1],['type','סוג',['יומיומית','חד-פעמית (טיסה, ציוד)']],...MONEY]},
+ myexp:{shared:false,title:'הוצאה אישית',f:()=>[['what','על מה','text',1],['cat','קטגוריה',CATS.map(c=>c[0])],['type','סוג',['יומיומית','חד-פעמית (טיסה, ציוד)']],...MONEY]},
  stop:{shared:true,title:'תחנה',f:()=>[['place','מקום','text',1],['country','מדינה',['ארגנטינה','ברזיל','פרו','אקוודור','בוליביה','צ\'ילה','קולומביה','גלפגוס','אחר']],['from','מתאריך','date'],['to','עד תאריך','date'],['status','מצב',['סגור','רעיון']],['who','מי משתתף','multi'],['note','הערות','area']]},
  stay:{shared:true,title:'לינה',f:()=>[['name','שם המקום','text',1],['type','סוג',['הוסטל','דירה','מלון','אחר']],['from','צ\'ק-אין','date',1],['to','צ\'ק-אאוט','date',1],['address','כתובת','text'],['code','מספר הזמנה','text'],['link','קישור (https)','text'],['note','הערות (קוד לדלת, שעות, מחיר)','area']]},
  move:{shared:true,title:'מעבר',f:()=>[['type','סוג',Object.keys(MOVE)],['who','מי משתתף','multi'],['fromPlace','מאיפה','place',1],['toPlace','לאן','place',1],['date','תאריך יציאה','date',1],['time','שעת יציאה','time'],['arrDate','תאריך הגעה (אם שונה)','date'],['arrTime','שעת הגעה','time'],['company','חברה ומספר טיסה/קו','text'],['code','אסמכתה','text'],['station','שדה תעופה / תחנה','text'],['link','קישור (https)','text'],['note','הערות','area']]},
@@ -43,7 +44,7 @@ function edit(kind,rec){
   else if(type==='place'){i=el('input',{type:'text'});i.setAttribute('list','places');if(!$('places'))f.append(el('datalist',{id:'places'},...all('stop','from').map(x=>el('option',{value:x.data.place}))))}
   else if(type==='area')i=el('textarea',{rows:3});else i=el('input',{type,step:'any'});
   i.name=k;i.required=!!req;
-  if(v[k]!=null)i.value=v[k];else if(k==='date'&&(kind==='myexp'||kind==='diary'))i.value=today();else if(kind==='budget'&&k==='from')i.value=CONFIG.start||today();else if(kind==='budget'&&k==='to')i.value=addDays(CONFIG.start||today(),182);else if(k==='who')i.value=me.id;
+  if(v[k]!=null)i.value=v[k];else if(k==='cat')i.value='אחר';else if(k==='date'&&(kind==='myexp'||kind==='diary'))i.value=today();else if(kind==='budget'&&k==='from')i.value=CONFIG.start||today();else if(kind==='budget'&&k==='to')i.value=addDays(CONFIG.start||today(),182);else if(k==='who')i.value=me.id;
   const here=kind==='stay'&&stopId&&rows.find(r=>r.id===stopId);if(here&&v[k]==null&&(k==='from'||k==='to'))i.value=here.data[k]||'';
   f.append(el('label',{},label,i))}
  const err=el('div',{className:'mut',id:'err'});
@@ -84,7 +85,7 @@ const MINE={
 const ICON={money:'M12 2v20M17 6H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6',home:'M3 11 12 3l9 8v10h-6v-7H9v7H3z',route:'M12 21s-7-6-7-12a7 7 0 0 1 14 0c0 6-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',mine:'M4 7h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4zM4 7V5l12-2v4M16 13h2',list:'M2 12l5 5L18 6M12 16l1 1L23 7',group:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6'};
 function icon(k){const n='http://www.w3.org/2000/svg',s=document.createElementNS(n,'svg'),p=document.createElementNS(n,'path');for(const [a,v] of Object.entries({width:22,height:22,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linejoin':'round'}))s.setAttribute(a,v);p.setAttribute('d',ICON[k]);s.append(p);return s}
 const avatar=id=>el('span',{className:'av c'+Math.max(0,people.findIndex(p=>p.id===id))%4,textContent:nameOf(id).slice(0,2)});
-const go=t=>{stopId=null;pick=null;tab=t;render();scrollTo(0,0)};
+const go=t=>{stopId=null;hereStop=null;pick=null;tab=t;render();scrollTo(0,0)};
 const head=(k,t,line)=>[el('div',{className:'kicker',textContent:k}),el('h1',{textContent:t}),el('p',{className:'mut',textContent:line})];
 const SCENE='<svg viewBox="0 0 400 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f6f91"/><stop offset="1" stop-color="#f2c98a"/></linearGradient></defs><rect width="400" height="420" fill="url(#sk)"/><circle cx="90" cy="170" r="26" fill="#ffe3a8"/><path d="M0 250 60 205l55 40 70-20 40 25 45-110q18-30 36 2l28 90 66-30v90H0z" fill="#2c5560"/><path d="M0 260h400v160H0z" fill="#1d4f66"/><path d="M0 330q70-55 150-20t130 50l120-25v85H0z" fill="#153a2c"/><path d="M0 385q120-40 240-5t160-10v50H0z" fill="#0d2e21"/></svg>';
 const taskCard=r=>el('div',{className:'card row'+(r.data.done?' done':'')},el('div',{},el('strong',{textContent:r.data.text}),el('div',{className:'mut',textContent:r.data.type}),check(r)),el('div',{},avatar(r.data.who),el('button',{textContent:'עריכה',onclick:()=>edit('item',r)})));
@@ -124,8 +125,51 @@ function plan(){
 const meter=(title,used,max)=>{const bar=el('span');bar.style.width=Math.min(100,max>0?used/max*100:used?100:0)+'%';if(used>max)bar.style.background='#b3412e';
  return el('div',{className:'card'},el('div',{className:'row'},el('strong',{textContent:title}),el('div',{className:'num',textContent:nis(max)})),el('div',{className:'mut',textContent:`הוצאתי ${nis(used)} · ${used>max?'חריגה של '+nis(used-max):'נשאר '+nis(max-used)}`}),el('div',{className:'bar'},bar))};
 let money='budget';
-const MONEYTABS={budget:'תקציב',myexp:'הוצאות',cash:'הכסף שלי',fx:'המרה'};
+const MONEYTABS={budget:'תקציב',myexp:'הוצאות',stats:'סיכומים',cash:'הכסף שלי',fx:'המרה'};
+const stopOn=d=>[...all('stop','from').filter(inMe)].reverse().find(s=>s.data.from&&s.data.from<=d&&d<=(s.data.to||s.data.from));
+const daily=r=>r.data.type!=='חד-פעמית (טיסה, ציוד)';
+function quick(){
+ if(offline){status('אין חיבור, אפשר רק לצפות.');return}
+ editing=null;const f=$('form');f.textContent='';let cat='אוכל',busy=false;
+ let cur;try{cur=localStorage.getItem('trip-cur')}catch{}
+ const here=stopOn(today());cur=here?(COST[here.data.country]||COST['אחר'])[1]:cur||'ILS';
+ const amount=el('input',{type:'number',step:'any',min:'0',inputMode:'decimal',required:true,placeholder:'0',style:'font-size:34px;font-weight:800;text-align:center'});
+ const sel=el('select',{},...CUR.map(c=>el('option',{value:c,textContent:c})));sel.value=cur;
+ const what=el('input',{type:'text',placeholder:'לא חובה'}),conv=el('div',{className:'mut',style:'text-align:center;min-height:21px'}),err=el('div',{className:'mut'});
+ const calc=()=>{const r=sel.value==='ILS'?1:rates[sel.value];conv.textContent=sel.value==='ILS'?'':!r?'אין שער כרגע':amount.value?'≈ '+nis(amount.value*r):''};amount.oninput=calc;sel.onchange=calc;
+ const chips=el('div',{className:'chips'},...CATS.map(([c,i])=>el('button',{type:'button',textContent:i+' '+c,ariaPressed:String(c===cat),onclick:e=>{cat=c;for(const b of chips.children)b.ariaPressed=String(b===e.currentTarget)}})));
+ const ok=el('button',{type:'button',className:'p',textContent:'שמירה',onclick:async()=>{
+  const n=Number(amount.value),rate=sel.value==='ILS'?1:rates[sel.value];
+  if(!(n>0)){err.textContent='צריך להקליד סכום.';return}
+  if(!(rate>0)){err.textContent='אין שער למטבע הזה. בחרו ILS או הוסיפו מלשונית ההוצאות.';return}
+  if(busy)return;busy=true;
+  const data={what:what.value.trim()||cat,cat,type:'יומיומית',amount:n,cur:sel.value,rate:'',ils:n*rate,date:today()};
+  const {error}=await sb.from('records').insert({kind:'myexp',shared:false,owner:me.id,data});
+  if(error){busy=false;err.textContent='השמירה נכשלה. בדקו את החיבור.';return}
+  try{localStorage.setItem('trip-cur',sel.value)}catch{}$('dlg').close();await load();status(`נוסף: ${data.what} · ${nis(data.ils)}`);setTimeout(()=>status(''),3000)}});
+ amount.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok.click()}};
+ f.append(el('h2',{textContent:'הוצאה מהירה'}),amount,conv,el('label',{},'מטבע',sel),chips,el('label',{},'על מה',what),err,el('div',{className:'row'},ok,el('button',{type:'button',textContent:'ביטול',onclick:()=>$('dlg').close()})));
+ $('dlg').showModal();amount.focus();
+}
+function bars(title,pairs){
+ const max=Math.max(...pairs.map(p=>p[1]),1),total=pairs.reduce((s,p)=>s+p[1],0);
+ return [el('h2',{textContent:title}),el('div',{className:'card'},...pairs.map(([k,n])=>{const b=el('span');b.style.width=n/max*100+'%';return el('div',{style:'margin:8px 0'},el('div',{className:'row'},el('span',{textContent:k}),el('strong',{textContent:`${nis(n)} · ${total?Math.round(n/total*100):0}%`})),el('div',{className:'bar'},b))}))];
+}
+function groupSum(l,key){const m=new Map;for(const r of l){const k=key(r);m.set(k,(m.get(k)||0)+r.data.ils)}return [...m].sort((a,b)=>b[1]-a[1])}
+function stats(v){
+ const l=mine('myexp');if(!l.length){v.append(empty('אחרי ההוצאה הראשונה יופיעו כאן גרפים.'),el('button',{className:'p',textContent:'+ הוצאה מהירה',onclick:quick}));return}
+ const t=today(),d=l.filter(r=>daily(r)&&r.data.date&&r.data.date<=t),first=d.map(r=>r.data.date).sort()[0];
+ const from=first&&CONFIG.start&&CONFIG.start<=t&&CONFIG.start<first?CONFIG.start:first;
+ const days=first?nights(from,t)+1:0,avg=days?sum(d)/days:0,p=plan();
+ v.append(el('div',{className:'card dark'},el('div',{className:'mut',textContent:'הוצאתי עד עכשיו'}),el('div',{className:'num',textContent:nis(sum(l))}),el('div',{className:'mut',textContent:days?`ממוצע יומי ${nis(avg)} (בלי טיסות וציוד)`:''})));
+ if(p&&t>=p.b.from&&avg>0&&days>=3){const left=p.b.total-p.b.reserve-sum(l),end=left>0?addDays(t,Math.floor(left/avg)):t;
+  v.append(el('div',{className:'card',textContent:left<=0?'⚠️ התקציב (בלי הרזרבה) נגמר.':end>=p.b.to?`✅ בקצב הזה התקציב מספיק עד סוף הטיול, ויישארו בערך ${nis(left-avg*nights(t,p.b.to))}.`:`⚠️ בקצב הזה התקציב ייגמר בסביבות ${day(end)}, לפני סוף הטיול (${day(p.b.to)}).`}))}
+ const last=Array.from({length:14},(_,i)=>addDays(t,i-13)),vals=last.map(x=>sum(d.filter(r=>r.data.date===x))),target=p?p.day:0,max=Math.max(...vals,target,1);
+ v.append(el('h2',{textContent:'14 הימים האחרונים'}),el('div',{className:'card'},el('div',{className:'cols'},...last.map((x,i)=>{const b=el('i',{className:target&&vals[i]>target?'over':''});b.style.height=vals[i]/max*100+'%';return el('div',{title:`${day(x)}: ${nis(vals[i])}`},el('span',{},b),el('small',{textContent:Number(x.slice(8))}))})),el('div',{className:'mut',textContent:target?`אדום: מעל ההמלצה של היום (${nis(target)})`:''})));
+ v.append(...bars('לפי קטגוריה',groupSum(l,r=>r.data.cat||'אחר')),...bars('לפי מדינה',groupSum(l,r=>daily(r)?stopOn(r.data.date)?.data.country||'בלי יעד':'טיסות וציוד')));
+}
 const MONEYVIEW={
+ stats,
  budget(v){const p=plan(),old=mine('budget')[0];
   if(!p){v.append(empty(old?'תקופת הטיול בתקציב הסתיימה או לא תקינה.':'הגדירו את תקציב הטיול כדי לקבל המלצה יומית וחודשית.'))}
   else{const r=rates[p.cur];
@@ -133,8 +177,8 @@ const MONEYVIEW={
    const usual=rates.USD?p.usd*rates.USD:0;if(usual&&p.day<usual)v.append(el('div',{className:'card',textContent:`⚠️ תרמילאי מוציא ביעד הזה בערך ${nis(usual)} ביום. לפי התקציב שלכם יהיה צפוף.`}));
    v.append(meter('היום',p.spentToday,p.day),meter(today()<p.b.from?'החודש הראשון בטיול':'החודש',p.monthSpent,p.month),el('div',{className:'card row'},el('span',{textContent:'נשאר לכל הטיול (כולל רזרבה)'}),el('strong',{textContent:nis(p.left)})))}
   v.append(el('button',{className:'p',textContent:old?'עדכון תקציב הטיול':'+ הגדרת תקציב',onclick:()=>edit('budget',old)}))},
- myexp(v){v.append(add('myexp','הוצאה'));const l=mine('myexp').reverse();if(!l.length)v.append(empty('אין עדיין הוצאות.'));else v.append(el('h2',{textContent:'סה"כ '+nis(sum(l))}));
-  l.forEach(r=>v.append(card(r,`${r.data.what} · ${nis(r.data.ils)}`,`${r.data.amount} ${r.data.cur} · ${day(r.data.date)}`)))},
+ myexp(v){v.append(el('div',{className:'row',style:'justify-content:flex-start'},el('button',{className:'p',textContent:'⚡ הוצאה מהירה',onclick:quick}),el('button',{textContent:'+ הוצאה מפורטת',onclick:()=>edit('myexp')})));const l=mine('myexp').reverse();if(!l.length)v.append(empty('אין עדיין הוצאות.'));else v.append(el('h2',{textContent:'סה"כ '+nis(sum(l))}));
+  l.forEach(r=>v.append(card(r,`${r.data.what} · ${nis(r.data.ils)}`,[r.data.cat,`${r.data.amount} ${r.data.cur}`,day(r.data.date)].filter(Boolean).join(' · '))))},
  cash(v){const has=sum(mine('cash'));v.append(el('p',{className:'mut',textContent:'כמה יש לכם ואיפה.'}),el('div',{className:'card'},el('div',{className:'mut',textContent:'נשאר לי'}),el('div',{className:'num',textContent:nis(has-sum(mine('myexp')))})),add('cash','כסף'));
   mine('cash').forEach(r=>v.append(card(r,`${r.data.what} · ${nis(r.data.ils)}`,`${r.data.amount} ${r.data.cur}`)))},
  fx(v){const amount=el('input',{type:'number',step:'any',inputMode:'decimal'}),cur=el('select',{},...CUR.filter(c=>c!=='ILS').map(c=>el('option',{value:c,textContent:c}))),out=el('div',{className:'num'});
@@ -174,9 +218,7 @@ function info(v){
  v.append(el('h2',{textContent:'דרישות כניסה'}),el('div',{className:'card'},el('div',{className:'mut',textContent:'הכללים משתנים. בדקו לכל מדינה לפני הטיסה ושוב לפני כל גבול.'}),
   link('https://www.gov.il/BlobFolder/reports/examption_visa-israeli-heb/en/ISR_Visa_Abroad_Eng.pdf','טבלת הוויזות לישראלים (gov.il)'),link('https://www.iata.org/en/travel-centre/','דרכון, ויזה ובריאות לפי מסלול (IATA)'),
   el('div',{textContent:'גלפגוס: לפי מקור תיירות (יוני 2026) יש דמי כניסה לפארק של 200$ וכרטיס מעבר של 20$. ודאו לפני הנסיעה.'})));
- v.append(el('h2',{textContent:'משפטים שימושיים'}),...PHRASES.map(([he,es,pt])=>el('div',{className:'card'},el('strong',{textContent:he}),el('div',{dir:'ltr',textContent:'ES: '+es}),el('div',{dir:'ltr',textContent:'PT: '+pt}))));
 }
-const PHRASES=[['שלום, תודה','Hola, gracias','Olá, obrigado / obrigada'],['כמה זה עולה?','¿Cuánto cuesta?','Quanto custa?'],['איפה השירותים?','¿Dónde está el baño?','Onde fica o banheiro?'],['יש מיטה פנויה הלילה?','¿Hay una cama libre esta noche?','Tem uma cama livre hoje?'],['לכאן, בבקשה (מונית)','A esta dirección, por favor','Para este endereço, por favor'],['תפעיל מונה','Ponga el taxímetro, por favor','Ligue o taxímetro, por favor'],['אני צריך/ה רופא','Necesito un médico','Preciso de um médico'],['עזרה! תקראו למשטרה','¡Ayuda! Llamen a la policía','Socorro! Chamem a polícia'],['יש לי אלרגיה ל…','Tengo alergia a…','Tenho alergia a…']];
 
 // שאלון כניסה
 let step=null,answers={};
@@ -258,6 +300,7 @@ function stopCard(s){
 function stopPage(v,s){
  const t=today(),total=nights(s.data.from,s.data.to),when=t<s.data.from?`בעוד ${nights(t,s.data.from)} ימים`:t<=s.data.to?`אתם שם עכשיו · נשארו ${nights(t,s.data.to)} לילות`:'כבר הייתם';
  v.append(el('button',{textContent:'› חזרה למסלול',onclick:()=>{stopId=null;render()}}),el('h1',{textContent:s.data.place}),
+  el('button',{className:'p wide',textContent:'📍 אטרקציות ומשפטים ליעד הזה',onclick:()=>{cityPick=findCity(s.data.place)?.[0]||null;hereStop=s.id;routeView='here';stopId=null;render();scrollTo(0,0)}}),
   el('div',{className:'card dark'},el('div',{className:'mut',textContent:`${s.data.country} · ${firm(s)?'סגור':'רעיון'}`}),el('div',{className:'num',textContent:total+' לילות'}),el('div',{textContent:`${day(s.data.from)} – ${day(s.data.to)}`}),el('div',{className:'mut',textContent:s.data.from?when:''})),
   line(names(s)),line(s.data.note),el('button',{textContent:'עריכת היעד',onclick:()=>edit('stop',s)}));
  v.append(el('h2',{textContent:'איפה ישנים'}),add('stay','לינה'));const st=staysOf(s);if(!st.length)v.append(empty('עוד לא נסגרה לינה.'));st.forEach(r=>v.append(stayCard(r)));
@@ -302,11 +345,97 @@ function routePage(v){
  if(s)return stopPage(v,s);
  stopId=null;
  v.append(...head('ONE TRIP. ENDLESS POSSIBILITIES','הדרך שלנו','סוגרים יעד, והכל מסתדר בלוח.'),el('div',{className:'row'},add('stop','יעד'),add('move','מעבר')),
-  el('div',{className:'chips'},...[['cal','לוח שנה'],['list','לוח זמנים'],['info','מידע']].map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===routeView),onclick:()=>{routeView=k;render()}}))));
- if(routeView!=='info')v.append(el('label',{className:'row',style:'justify-content:flex-start;color:var(--ink)'},el('input',{type:'checkbox',checked:onlyMine,onchange:e=>{onlyMine=e.target.checked;pick=null;render()}}),'רק המסלול שלי'));
- if(routeView==='cal')calendar(v);else if(routeView==='list')schedule(v);else info(v);
+  el('div',{className:'chips'},...[['cal','לוח שנה'],['list','לוח זמנים'],['here','כאן ועכשיו'],['info','מידע']].map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===routeView),onclick:()=>{routeView=k;render()}}))));
+ if(routeView==='cal'||routeView==='list')v.append(el('label',{className:'row',style:'justify-content:flex-start;color:var(--ink)'},el('input',{type:'checkbox',checked:onlyMine,onchange:e=>{onlyMine=e.target.checked;pick=null;render()}}),'רק המסלול שלי'));
+ if(routeView==='cal')calendar(v);else if(routeView==='list')schedule(v);else if(routeView==='here')hereView(v);else info(v);
  const ids=new Set(rows.filter(r=>r.kind==='stop').map(r=>r.id)),lost=all('stay','from').filter(r=>!ids.has(r.data.stop));
  if(lost.length){v.append(el('h2',{textContent:'לינות בלי יעד'}));lost.forEach(r=>v.append(stayCard(r)))}
+}
+
+// ===== כאן ועכשיו: אטרקציות ומשפטים. מובנה בקוד, עובד גם בלי קליטה =====
+// [שם, מדינה, כינויים, קו רוחב, קו אורך, [[אטרקציה בעברית, שם לחיפוש, תיאור]]]
+const CITIES=[
+['בואנוס איירס','ארגנטינה',['buenos aires','בואנוס'],-34.6,-58.38,[['לה בוקה וקמיניטו','Caminito La Boca','רחוב צבעוני וטנגו. ללכת ביום'],['שוק סן טלמו','Feria de San Telmo','הכי שווה ביום ראשון'],['בית הקברות רקולטה','Cementerio de la Recoleta','מאוזוליאומים מרשימים'],['מופע טנגו / מילונגה','Milonga Buenos Aires','ערב ארגנטינאי קלאסי']]],
+['אושואיה','ארגנטינה',['ushuaia','אושוואיה'],-54.8,-68.3,[['הפארק הלאומי טיירה דל פואגו','Parque Nacional Tierra del Fuego','טרקים בסוף העולם'],['שייט בתעלת ביגל','Canal Beagle excursion Ushuaia','אריות ים וקורמורנים'],['לגונה אסמרלדה','Laguna Esmeralda','טרק יום קל לאגם טורקיז'],['קרחון מרטיאל','Glaciar Martial','תצפית על העיר']]],
+['אל קלפטה','ארגנטינה',['calafate','קלפטה'],-50.34,-72.27,[['קרחון פריטו מורנו','Glaciar Perito Moreno','החובה של פטגוניה'],['הליכה על הקרחון','Perito Moreno ice trekking','עם חברה מורשית, להזמין מראש'],['לגונה נימז','Laguna Nimez','ציפורים ופלמינגו ליד העיר']]],
+['אל צ\'אלטן','ארגנטינה',['chalten','צאלטן','צ\'לטן'],-49.33,-72.89,[['לגונה דה לוס טרס','Laguna de los Tres','הטרק המפורסם לפיץ רוי'],['לגונה טורה','Laguna Torre','טרק יום נוח יותר'],['לומה דל פליגה טומבאדו','Loma del Pliegue Tumbado','תצפית פנורמית']]],
+['ברילוצ\'ה','ארגנטינה',['bariloche','ברילוצה','ברילוצ׳ה'],-41.13,-71.31,[['סרו קמפנאריו','Cerro Campanario','רכבל ונוף אגמים'],['סירקוויטו צ\'יקו','Circuito Chico Bariloche','מסלול אופניים קלאסי'],['רפוחיו פריי','Refugio Frey','טרק עם לינה בהרים']]],
+['מנדוזה','ארגנטינה',['mendoza'],-32.89,-68.84,[['סיור יקבים במאיפו','Maipu bodegas bike tour','יקבים על אופניים'],['תצפית על אקונקגואה','Parque Provincial Aconcagua','ההר הגבוה ביבשת'],['ראפטינג בנהר מנדוזה','Rafting Potrerillos','יום אקסטרים']]],
+['מפלי איגואסו','ארגנטינה',['iguazu','iguaçu','איגואסו','foz'],-25.69,-54.44,[['הצד הארגנטינאי','Parque Nacional Iguazu','שבילים קרובים למפלים'],['גרון השטן','Garganta del Diablo','הנקודה העוצמתית ביותר'],['הצד הברזילאי','Parque Nacional do Iguaçu','הנוף הפנורמי']]],
+['סלטה','ארגנטינה',['salta','סאלטה'],-24.79,-65.41,[['ההר בשבעת הצבעים','Cerro de los Siete Colores Purmamarca','טיול יום צפונה'],['קפאיאטה','Quebrada de las Conchas Cafayate','קניון אדום ויקבים'],['רכבל סרו סן ברנרדו','Teleferico San Bernardo Salta','תצפית על העיר']]],
+['ריו דה ז\'ניירו','ברזיל',['rio','ריו'],-22.91,-43.17,[['הפסל של ישו','Cristo Redentor','עדיף בבוקר ביום בהיר'],['הר הסוכר','Pao de Acucar','שקיעה מהרכבל'],['מדרגות סלרון ולאפה','Escadaria Selaron','אמנות וחיי לילה'],['חופי איפנמה וקופקבנה','Praia de Ipanema','לא להביא דברי ערך לים']]],
+['פלוריאנופוליס','ברזיל',['florianopolis','floripa','פלוריפה','פלוריאנופוליס'],-27.6,-48.55,[['לגואה דה קונסיסאו','Lagoa da Conceicao','בסיס המטיילים והמסיבות'],['חוף ז\'ואקינה','Praia da Joaquina','גלישה ודיונות'],['לגוניניה דו לסטה','Lagoinha do Leste','טרק לחוף בתולי'],['קרנבל','Carnaval Florianopolis','לינה להזמין הרבה מראש']]],
+['פאראטי','ברזיל',['paraty','פרטי','פאראצ\'י'],-23.22,-44.72,[['העיר העתיקה','Centro Historico de Paraty','סמטאות קולוניאליות'],['שייט בין איים','Passeio de escuna Paraty','יום רחצה'],['טרינדאדה','Trindade Paraty','חופים ובריכה טבעית']]],
+['סלבדור','ברזיל',['salvador','סאלוודור'],-12.97,-38.5,[['פלוריניו','Pelourinho','העיר העתיקה ומוזיקה'],['מורו דה סאו פאולו','Morro de Sao Paulo','אי ללא מכוניות'],['מגדלור בארה','Farol da Barra','שקיעה']]],
+['סאו פאולו','ברזיל',['sao paulo'],-23.55,-46.63,[['שדרות פאוליסטה','Avenida Paulista','ביום ראשון להולכי רגל'],['סמטת באטמן','Beco do Batman','גרפיטי'],['השוק העירוני','Mercadao Municipal','אוכל מקומי']]],
+['לימה','פרו',['lima'],-12.05,-77.04,[['מירפלורס והמלקון','Malecon de Miraflores','טיילת מעל האוקיינוס'],['ברנקו','Barranco Lima','אמנות וברים'],['המרכז ההיסטורי','Plaza de Armas Lima','כיכרות וכנסיות'],['סביצ\'ה','cevicheria Miraflores','המנה הלאומית']]],
+['קוסקו','פרו',['cusco','cuzco','קוזקו'],-13.53,-71.97,[['מאצ\'ו פיצ\'ו','Machu Picchu','כרטיסים להזמין מראש'],['הר הצבעים','Vinicunca','גובה רב, קודם להתאקלם'],['לגונה הומנטאי','Laguna Humantay','טרק יום יפהפה'],['העמק הקדוש','Valle Sagrado Pisac Ollantaytambo','חורבות ושווקים']]],
+['ארקיפה','פרו',['arequipa','ארקיפה'],-16.41,-71.54,[['קניון קולקה','Canon del Colca','טרק ותצפית קונדורים'],['מנזר סנטה קתלינה','Monasterio de Santa Catalina','עיר בתוך עיר'],['ראפטינג בצ\'ילי','Rafting rio Chili','חצי יום']]],
+['הוואראז','פרו',['huaraz','ואראז','הואראס','חוואראס'],-9.53,-77.53,[['לגונה 69','Laguna 69','טרק יום קשה ושווה'],['טרק סנטה קרוז','Santa Cruz trek','כמה ימים בהרים'],['קרחון פסטורורי','Nevado Pastoruri','טיול יום']]],
+['איקה / הוואקצ\'ינה','פרו',['ica','huacachina','הואקצינה','וואקצ\'ינה'],-14.09,-75.76,[['באגי וסנדבורד','Huacachina dune buggy','שקיעה בדיונות'],['איי בייסטס','Islas Ballestas Paracas','חיות ים'],['קווי נאסקה','Lineas de Nazca','מטוס קטן או מגדל תצפית']]],
+['פונו / טיטיקקה','פרו',['puno','פונו'],-15.84,-70.02,[['האיים הצפים אורוס','Islas Uros','איים מקני סוף'],['האי טאקילה','Isla Taquile','תרבות מקומית'],['סיוסטאני','Sillustani','מגדלי קבורה']]],
+['קיטו','אקוודור',['quito'],-0.18,-78.47,[['העיר העתיקה','Centro Historico Quito','מהיפות ביבשת'],['טלפריקו','TeleferiQo Quito','עלייה לגובה ונוף'],['קו המשווה','Mitad del Mundo','תמונה על האמצע'],['לגונה קילוטואה','Laguna Quilotoa','אגם בלוע הר געש']]],
+['באניוס','אקוודור',['banos','baños','בניוס'],-1.4,-78.42,[['נדנדת קצה העולם','Casa del Arbol Banos','נדנדה מעל העמק'],['מסלול המפלים','Ruta de las Cascadas Banos','על אופניים'],['פאילון דל דיאבלו','Pailon del Diablo','המפל הגדול'],['ראפטינג וקניונינג','Rafting Banos','בירת האקסטרים']]],
+['מונטניטה','אקוודור',['montanita','montañita','מונטנייטה'],-1.83,-80.75,[['גלישה','Montanita surf','שיעורים על החוף'],['פארק לוס פריילס','Playa Los Frailes','חוף שמור'],['אי לה פלטה','Isla de la Plata','טיול יום לחיות בר']]],
+['גלפגוס','גלפגוס',['galapagos','santa cruz','isabela','san cristobal','גלאפגוס'],-0.74,-90.31,[['טורטוגה ביי','Tortuga Bay','חוף ואיגואנות, בלי עלות'],['תחנת דארווין','Charles Darwin Research Station','צבי ענק'],['לוס טונלס','Los Tuneles Isabela','שנורקלינג'],['לה לובריה','La Loberia San Cristobal','לשחות ליד אריות ים']]],
+['לה פאס','בוליביה',['la paz','לה פז'],-16.5,-68.15,[['דרך המוות באופניים','Death Road bike tour','רק עם חברה אמינה וביטוח אקסטרים'],['רכבל העיר','Mi Teleferico','נוף על כל העיר'],['שוק המכשפות','Mercado de las Brujas','מזכרות ומוזרויות'],['עמק הירח','Valle de la Luna La Paz','נוף סלעים']]],
+['אויוני','בוליביה',['uyuni','אוייוני'],-20.46,-66.83,[['מדבר המלח','Salar de Uyuni','טיור של 1–3 ימים'],['בית קברות הרכבות','Cementerio de trenes Uyuni','תחנה קצרה'],['לגונה קולורדה','Laguna Colorada','פלמינגו, קר מאוד בלילה']]],
+['סוקרה','בוליביה',['sucre','סוקרה'],-19.03,-65.26,[['העיר הלבנה','Plaza 25 de Mayo Sucre','אווירה רגועה'],['עקבות דינוזאורים','Parque Cretacico Sucre','קיר עקבות ענק'],['שוק טרבוקו','Mercado de Tarabuco','ביום ראשון']]],
+['קופקבנה','בוליביה',['copacabana','קופאקבנה'],-16.17,-69.09,[['איסלה דל סול','Isla del Sol','טרק על אי בטיטיקקה'],['סרו קלווריו','Cerro Calvario','שקיעה על האגם']]],
+['רורנבקה','בוליביה',['rurrenabaque','רורנאבקה'],-14.44,-67.53,[['טיור פמפס','Pampas tour Rurrenabaque','הרבה חיות'],['טיור ג\'ונגל','Parque Nacional Madidi','לילה ביער הגשם']]],
+['סנטיאגו','צ\'ילה',['santiago','סנטיאגו'],-33.45,-70.67,[['סרו סן כריסטובל','Cerro San Cristobal','תצפית על האנדים'],['השוק המרכזי','Mercado Central Santiago','מאכלי ים'],['קחון דל מאיפו','Cajon del Maipo','טיול יום להרים']]],
+['ולפראיסו','צ\'ילה',['valparaiso','ואלפראיסו','ולפרייסו'],-33.05,-71.61,[['סרו אלגרה וקונספסיון','Cerro Alegre Valparaiso','גרפיטי וסמטאות'],['המעליות ההיסטוריות','Ascensores de Valparaiso','נסיעה בגבעות'],['ויניה דל מאר','Vina del Mar','יום חוף']]],
+['סן פדרו דה אטקמה','צ\'ילה',['atacama','san pedro','אטקמה'],-22.91,-68.2,[['עמק הירח','Valle de la Luna Atacama','שקיעה'],['צפייה בכוכבים','Stargazing tour San Pedro de Atacama','מהשמיים הנקיים בעולם'],['גייזרים אל טאטיו','Geyser del Tatio','יוצאים לפני הזריחה'],['לגונה סחאר','Laguna Cejar','לצוף במי מלח']]],
+['פוארטו נטאלס','צ\'ילה',['natales','torres del paine','טורס','נטאלס'],-51.73,-72.51,[['טורס דל פיינה: W','W trek Torres del Paine','מחנות להזמין הרבה מראש'],['תצפית הבסיס למגדלים','Mirador Base Las Torres','טרק יום ארוך'],['מערת המילודון','Cueva del Milodon','טיול קצר']]],
+['פוקון','צ\'ילה',['pucon','פוקון'],-39.28,-71.98,[['טיפוס להר הגעש ויאריקה','Volcan Villarrica ascent','עם מדריך, תלוי מצב ההר'],['מעיינות חמים','Termas Geometricas','בתוך היער'],['ראפטינג בטרנקורה','Rafting Trancura','חצי יום']]],
+['בוגוטה','קולומביה',['bogota','בוגוטא'],4.71,-74.07,[['לה קנדלריה וגרפיטי טור','La Candelaria graffiti tour','העיר העתיקה'],['מונסראטה','Cerro de Monserrate','תצפית מעל העיר'],['מוזיאון הזהב','Museo del Oro Bogota','מהמרשימים ביבשת']]],
+['מדיין','קולומביה',['medellin','מדלין','מדג\'ין'],6.24,-75.58,[['קומונה 13','Comuna 13','אמנות רחוב ומדרגות נעות'],['גואטפה','Guatape Piedra del Penol','טיול יום ומדרגות לנוף'],['פארק ארבי','Parque Arvi','מגיעים ברכבל']]],
+['קרטחנה','קולומביה',['cartagena','קרתחנה','קרטג\'נה'],10.39,-75.51,[['העיר המוקפת חומה','Ciudad Amurallada','הכי יפה בערב'],['גטסמני','Getsemani','אוכל רחוב ומוזיקה'],['איי רוסריו','Islas del Rosario','יום בים']]],
+['סנטה מרתה','קולומביה',['santa marta','tayrona','טיירונה','מינקה','minca'],11.24,-74.2,[['פארק טיירונה','Parque Tayrona','ג\'ונגל וחופים'],['העיר האבודה','Ciudad Perdida trek','טרק של כמה ימים'],['מינקה','Minca','מפלים וערסלים']]],
+['סלנטו','קולומביה',['salento','סאלנטו'],4.64,-75.57,[['עמק קוקורה','Valle de Cocora','דקלי השעווה הענקיים'],['חוות קפה','Finca cafetera Salento','סיור וטעימות']]]
+];
+const findCity=t=>{t=String(t||'').toLowerCase();return t&&CITIES.find(c=>[c[0],...c[2]].some(a=>a.length<4?t===a.toLowerCase():t.includes(a.toLowerCase())))};
+// [עברית, ספרדית, הגייה, פורטוגזית, הגייה]
+const PHRASES={
+'בסיסי':[['שלום, מה נשמע?','Hola, ¿qué tal?','אוֹלה, קֶה טָאל','Oi, tudo bem?','אוֹי, טוּדוּ בֵּיין'],['תודה רבה','Muchas gracias','מוּצ\'אס גְרָאסְיאס','Muito obrigado','מוּאינְטוּ אוֹבְּרִיגָדוּ'],['בבקשה','Por favor','פּוֹר פָבוֹר','Por favor','פּוֹר פָבוֹר'],['אני לא מבין','No entiendo','נוֹ אֶנְטְיֶינְדוֹ','Não entendo','נָאוּ אֶנְטֶנְדוּ'],['אפשר לאט יותר?','¿Más despacio, por favor?','מָס דֶספָּאסְיוֹ, פּוֹר פָבוֹר','Mais devagar, por favor','מָאִיס דֶוָוגָר, פּוֹר פָבוֹר']],
+'לינה':[['יש מיטה פנויה הלילה?','¿Hay una cama libre esta noche?','אַיי אוּנָה קָאמָה לִיבְּרֶה אֶסְטָה נוֹצֶ\'ה','Tem uma cama livre hoje?','טֵיין אוּמָה קָאמָה לִיבְרִי אוֹז\'י'],['כמה עולה לילה?','¿Cuánto cuesta la noche?','קוּאָנְטוֹ קוּאֶסְטָה לָה נוֹצֶ\'ה','Quanto custa a diária?','קוּאָנְטוּ קוּסְטָה אָה דְזִ\'יָארְיָה'],['מה הסיסמה של הוויי-פיי?','¿Cuál es la clave del wifi?','קוּאָל אֶס לָה קְלָאבֶה דֶל וִויפִי','Qual é a senha do wifi?','קוּאָל אֶה אָה סֶנְיָה דוּ וָואיפַיי'],['אפשר להשאיר את התיק?','¿Puedo dejar mi mochila?','פּוּאֶדוֹ דֶחָאר מִי מוֹצִ\'ילָה','Posso deixar minha mochila?','פּוֹסוּ דֵיישָאר מִינְיָה מוֹשִׁילָה']],
+'תחבורה':[['איפה תחנת האוטובוס?','¿Dónde está la terminal de buses?','דוֹנְדֶה אֶסְטָה לָה טֶרְמִינָל דֶה בּוּסֶס','Onde fica a rodoviária?','אוֹנְדְזִ\'י פִיקָה אָה הוֹדוֹבְיָארְיָה'],['מתי יוצא האוטובוס ל…?','¿A qué hora sale el bus a…?','אָה קֶה אוֹרָה סָאלֶה אֶל בּוּס אָה','Que horas sai o ônibus para…?','קִי אוֹרָאס סָאִי אוּ אוֹנִיבּוּס פָּארָה'],['תפעיל מונה, בבקשה','Ponga el taxímetro, por favor','פּוֹנְגָה אֶל טָקְסִימֶטְרוֹ, פּוֹר פָבוֹר','Ligue o taxímetro, por favor','לִיגִי אוּ טָקְסִימֶטְרוּ, פּוֹר פָבוֹר'],['לכתובת הזאת, בבקשה','A esta dirección, por favor','אָה אֶסְטָה דִירֶקְסְיוֹן, פּוֹר פָבוֹר','Para este endereço, por favor','פָּארָה אֶסְצִ\'י אֶנְדֶרֶסוּ, פּוֹר פָבוֹר']],
+'אוכל':[['חשבון, בבקשה','La cuenta, por favor','לָה קוּאֶנְטָה, פּוֹר פָבוֹר','A conta, por favor','אָה קוֹנְטָה, פּוֹר פָבוֹר'],['בלי בשר','Sin carne','סִין קָארְנֶה','Sem carne','סֵיין קָארְנִי'],['מים בבקבוק','Agua embotellada','אָגוּאָה אֶמְבּוֹטֶיָאדָה','Água mineral','אָגוּאָה מִינֶרָאוּ'],['זה חריף?','¿Es picante?','אֶס פִּיקָאנְטֶה','É apimentado?','אֶה אָפִּימֶנְטָדוּ']],
+'כסף':[['כמה זה עולה?','¿Cuánto cuesta?','קוּאָנְטוֹ קוּאֶסְטָה','Quanto custa?','קוּאָנְטוּ קוּסְטָה'],['יקר מדי, יש הנחה?','Es muy caro, ¿hay descuento?','אֶס מוּי קָארוֹ, אַיי דֶסְקוּאֶנְטוֹ','Está caro, tem desconto?','אֶסְטָה קָארוּ, טֵיין דֶסְקוֹנְטוּ'],['אפשר בכרטיס?','¿Puedo pagar con tarjeta?','פּוּאֶדוֹ פָּגָאר קוֹן טָארְחֶטָה','Posso pagar com cartão?','פּוֹסוּ פָּגָאר קוֹן קָרְטָאוּ'],['איפה יש כספומט?','¿Dónde hay un cajero?','דוֹנְדֶה אַיי אוּן קָחֶרוֹ','Onde tem um caixa eletrônico?','אוֹנְדְזִ\'י טֵיין אוּן קָאִישָה אֶלֶטְרוֹנִיקוּ']],
+'חירום':[['עזרה!','¡Ayuda!','אָיוּדָה','Socorro!','סוֹקוֹהוּ'],['אני צריך רופא','Necesito un médico','נֶסֶסִיטוֹ אוּן מֶדִיקוֹ','Preciso de um médico','פְּרֶסִיזוּ דְזִ\'י אוּן מֶדְזִ\'יקוּ'],['תקראו למשטרה','Llamen a la policía','יָאמֶן אָה לָה פּוֹלִיסִיָה','Chamem a polícia','שָאמֵיין אָה פּוֹלִיסְיָה'],['יש לי אלרגיה ל…','Tengo alergia a…','טֶנְגוֹ אָלֶרְחְיָה אָה','Tenho alergia a…','טֶנְיוּ אָלֶרְז\'ִיָה אָה'],['גנבו לי את הדרכון','Me robaron el pasaporte','מֶה רוֹבָּארוֹן אֶל פָּסָפּוֹרְטֶה','Roubaram meu passaporte','הוֹבָּארָאוּ מֵאוּ פָּסָפּוֹרְצִ\'י']]
+};
+let cityPick=null,hereStop=null,phraseCat='בסיסי',gps='';
+const maps=q=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);
+const ext=(href,t)=>el('a',{className:'btn',href,target:'_blank',rel:'noopener',textContent:t});
+function speak(text,lang){try{const u=new SpeechSynthesisUtterance(text.replace('…',''));u.lang=lang;u.rate=.85;speechSynthesis.cancel();speechSynthesis.speak(u)}catch{status('ההשמעה לא זמינה בטלפון הזה.')}}
+function locate(){
+ if(!navigator.geolocation){gps='הטלפון לא מאפשר מיקום.';render();return}
+ gps='מאתר…';render();
+ navigator.geolocation.getCurrentPosition(p=>{const {latitude:a,longitude:o}=p.coords;
+  const km=c=>111*Math.hypot(c[3]-a,(c[4]-o)*Math.cos(a*Math.PI/180));
+  const c=[...CITIES].sort((x,y)=>km(x)-km(y))[0];
+  if(km(c)<=150){cityPick=c[0];gps=`לפי המיקום: ${c[0]} (כ-${Math.round(km(c))} ק"מ)`}else gps='אין ברשימה יעד קרוב אליכם. השתמשו בכפתורי "לידי" במפות.';
+  render()},()=>{gps='לא קיבלתי מיקום. בדקו שאישרתם גישה למיקום, או בחרו יעד ברשימה.';render()},{timeout:10000,maximumAge:600000});
+}
+function hereView(v){
+ const t=today(),stops=all('stop','from').filter(inMe);
+ const stop=(hereStop&&stops.find(s=>s.id===hereStop))||stopOn(t)||stops.find(s=>(s.data.to||s.data.from||'9')>=t);
+ const city=cityPick?CITIES.find(c=>c[0]===cityPick):findCity(stop?.data.place);
+ const name=city?city[0]:stop?.data.place,country=city?city[1]:stop?.data.country;
+ const sel=el('select',{onchange:e=>{cityPick=e.target.value||null;hereStop=null;gps='';render()}},el('option',{value:'',textContent:'לפי המסלול שלי'}),...CITIES.map(c=>el('option',{value:c[0],textContent:`${c[1]} · ${c[0]}`})));
+ sel.value=cityPick||'';
+ v.append(el('div',{className:'card'},el('label',{},'איפה אתם?',sel),el('button',{textContent:'📍 זיהוי לפי המיקום שלי',onclick:locate}),el('div',{className:'mut',textContent:gps})));
+ v.append(el('h2',{textContent:'לידי עכשיו'}),el('div',{className:'card'},el('div',{className:'mut',textContent:'נפתח במפות, עם דירוגים ושעות. צריך קליטה.'}),el('div',{style:'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px'},...[['🎟️ אטרקציות','tourist attractions'],['🍽️ אוכל','restaurants'],['🛏️ הוסטלים','hostel'],['🏧 כספומט','ATM'],['💊 בית מרקחת','pharmacy'],['🏥 בית חולים','hospital']].map(([a,q])=>ext(maps(q+' near me'),a)))));
+ v.append(el('h2',{textContent:name?'שווה לעשות ב'+name:'שווה לעשות'}));
+ if(city){const have=new Set(mine('wish').map(r=>r.data.text));
+  for(const [he,q,d] of city[5])v.append(el('div',{className:'card'},el('strong',{textContent:he}),el('div',{className:'mut',textContent:d}),el('div',{style:'display:flex;gap:8px;margin-top:8px'},ext(maps(q),'מפה'),
+   el('button',{textContent:have.has(he)?'✓ שמור אצלי':'♡ שמירה',disabled:have.has(he)||offline,onclick:async e=>{e.target.disabled=true;const {error}=await sb.from('records').insert({kind:'wish',shared:false,owner:me.id,data:{text:he,country:city[1],note:d}});if(error){status('השמירה נכשלה.');e.target.disabled=false;return}load()}}))));
+  v.append(el('p',{className:'mut',textContent:'המלצות כלליות. לפני שיוצאים בדקו שעות, מחירים ובטיחות.'}))
+ }else if(name)v.append(el('div',{className:'card'},el('div',{className:'mut',textContent:'אין לי רשימה מוכנה ליעד הזה.'}),ext(maps('tourist attractions in '+name),'אטרקציות ב'+name+' במפות')));
+ else v.append(empty('בחרו יעד למעלה, או הוסיפו יעד למסלול.'));
+ const pt=country==='ברזיל';
+ v.append(el('h2',{textContent:'משפטים ב'+(pt?'פורטוגזית':'ספרדית')}),el('div',{className:'chips'},...Object.keys(PHRASES).map(k=>el('button',{textContent:k,ariaPressed:String(k===phraseCat),onclick:()=>{phraseCat=k;render()}}))));
+ for(const [he,es,esp,por,porp] of PHRASES[phraseCat]){const text=pt?por:es;v.append(el('div',{className:'card row'},el('div',{},el('div',{className:'mut',textContent:he}),el('strong',{dir:'ltr',textContent:text,style:'display:block;text-align:right'}),el('div',{textContent:pt?porp:esp})),el('button',{textContent:'🔊',ariaLabel:'השמעה',onclick:()=>speak(text,pt?'pt-BR':'es-ES')})))}
 }
 
 const VIEWS={
@@ -319,6 +448,7 @@ const VIEWS={
    el('div',{className:'count row'},el('span',{className:'mut',textContent:d>0?'סופרים לאחור · ימים עד הטיסה':'אנחנו בטיול · יום'}),el('b',{textContent:d>0?d:1-d})));
   v.append(hero,el('div',{className:'card row'},el('div',{style:'display:flex;gap:2px'},...people.map(p=>avatar(p.id))),el('button',{textContent:people.length+' חברים, טיול אחד ↖',onclick:()=>go('group')})));
   v.append(el('h2',{textContent:'פחות סידורים, יותר חוויות'}),el('div',{className:'tiles'},...[['money','c0','הוצאה שלי',()=>{money='myexp';go('money')}],['route','c3','מסלול',()=>go('route')],['list','c2','משימות',()=>go('list')],['group','c1','הקבוצה',()=>go('group')]].map(([i,c,t,f])=>el('button',{onclick:f},el('i',{className:c},icon(i)),t))));
+  v.append(el('button',{className:'p wide',textContent:'📍 מה עושים כאן? אטרקציות ומשפטים',onclick:()=>{routeView='here';cityPick=null;go('route')}}));
   v.append(el('h2',{textContent:'הדרך שלנו'}),next?stopCard(next):empty('עוד אין יעדים. הוסיפו בלשונית המסלול.'));
   v.append(el('h2',{textContent:'לפני שיוצאים לדרך'}),progress());
   v.append(el('div',{className:'card dark'},el('h2',{textContent:'אוספים רגעים. לא רק יעדים.'}),el('div',{className:'mut',textContent:'הטיול הזה הוא הסיפור שלנו.'})))},
@@ -336,6 +466,7 @@ function render(){
  if(step!==null){$('nav').hidden=true;wizard(v);return}
  delete v.dataset.step;
  VIEWS[tab](v);
+ if(tab==='home'||tab==='money')v.append(el('button',{className:'fab',textContent:'+ הוצאה',onclick:quick}));
  $('nav').replaceChildren(...Object.entries(TABS).map(([k,t])=>el('button',{ariaCurrent:k===tab?'page':'false',onclick:()=>go(k)},icon(k),t)));
 }
 let signup=false;
@@ -359,6 +490,7 @@ async function load(){
  render();
 }
 function main(){
+ document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}'}));
  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
  if(!window.supabase||(CONFIG.url+CONFIG.key).includes('YOUR-')){status(window.supabase?'צריך למלא את config.js לפי ההוראות.':'אין חיבור. פתחו שוב עם אינטרנט.');return}
  sb=window.supabase.createClient(CONFIG.url,CONFIG.key);loadRates();
