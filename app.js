@@ -345,9 +345,9 @@ function routePage(v){
  if(s)return stopPage(v,s);
  stopId=null;
  v.append(...head('ONE TRIP. ENDLESS POSSIBILITIES','הדרך שלנו','סוגרים יעד, והכל מסתדר בלוח.'),el('div',{className:'row'},add('stop','יעד'),add('move','מעבר')),
-  el('div',{className:'chips'},...[['cal','לוח שנה'],['list','לוח זמנים'],['here','כאן ועכשיו'],['info','מידע']].map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===routeView),onclick:()=>{routeView=k;render()}}))));
- if(routeView==='cal'||routeView==='list')v.append(el('label',{className:'row',style:'justify-content:flex-start;color:var(--ink)'},el('input',{type:'checkbox',checked:onlyMine,onchange:e=>{onlyMine=e.target.checked;pick=null;render()}}),'רק המסלול שלי'));
- if(routeView==='cal')calendar(v);else if(routeView==='list')schedule(v);else if(routeView==='here')hereView(v);else info(v);
+  el('div',{className:'chips'},...[['cal','לוח שנה'],['list','לוח זמנים'],['map','מפה'],['here','כאן ועכשיו'],['sos','🆘 חירום'],['info','מידע']].map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===routeView),onclick:()=>{routeView=k;render()}}))));
+ if(routeView==='cal'||routeView==='list'||routeView==='map')v.append(el('label',{className:'row',style:'justify-content:flex-start;color:var(--ink)'},el('input',{type:'checkbox',checked:onlyMine,onchange:e=>{onlyMine=e.target.checked;pick=null;render()}}),'רק המסלול שלי'));
+ if(routeView==='cal')calendar(v);else if(routeView==='list')schedule(v);else if(routeView==='here')hereView(v);else if(routeView==='map')mapView(v);else if(routeView==='sos')sosView(v);else info(v);
  const ids=new Set(rows.filter(r=>r.kind==='stop').map(r=>r.id)),lost=all('stay','from').filter(r=>!ids.has(r.data.stop));
  if(lost.length){v.append(el('h2',{textContent:'לינות בלי יעד'}));lost.forEach(r=>v.append(stayCard(r)))}
 }
@@ -438,6 +438,72 @@ function hereView(v){
  for(const [he,es,esp,por,porp] of PHRASES[phraseCat]){const text=pt?por:es;v.append(el('div',{className:'card row'},el('div',{},el('div',{className:'mut',textContent:he}),el('strong',{dir:'ltr',textContent:text,style:'display:block;text-align:right'}),el('div',{textContent:pt?porp:esp})),el('button',{textContent:'🔊',ariaLabel:'השמעה',onclick:()=>speak(text,pt?'pt-BR':'es-ES')})))}
 }
 
+// ===== מפת מסלול =====
+const PLACES_KEY='trip-places';
+let places={};try{places=JSON.parse(localStorage.getItem(PLACES_KEY))||{}}catch{}
+let mapObj=null,leafletLoading=null,geocoding=false;
+function loadLeaflet(){
+ if(window.L)return Promise.resolve();
+ if(!leafletLoading)leafletLoading=new Promise((ok,no)=>{const base='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.';
+  document.head.append(el('link',{rel:'stylesheet',href:base+'css',crossOrigin:'anonymous'}));
+  document.head.append(el('script',{src:base+'js',crossOrigin:'anonymous',onload:ok,onerror:()=>{leafletLoading=null;no()}}))});
+ return leafletLoading;
+}
+const coords=s=>{const c=findCity(s.data.place);if(c)return[c[3],c[4]];const p=places[s.data.place];return p||null};
+async function geocode(list){
+ if(geocoding)return;geocoding=true;let found=false;
+ for(const s of list){const name=s.data.place;if(coords(s)||name in places)continue;
+  try{const j=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=he&countrycodes=ar,br,pe,ec,bo,cl,co&q='+encodeURIComponent(name))).json();
+   places[name]=j[0]?[Number(j[0].lat),Number(j[0].lon)]:0;found=true;try{localStorage.setItem(PLACES_KEY,JSON.stringify(places))}catch{}}catch{break}
+  await new Promise(r=>setTimeout(r,1100))}
+ geocoding=false;if(found&&tab==='route'&&routeView==='map'&&!$('dlg').open)render();
+}
+function mapView(v){
+ const stops=shown('stop','from'),located=stops.filter(coords),lost=stops.filter(s=>!coords(s));
+ if(!stops.length){v.append(empty('הוסיפו יעדים, והם יופיעו כאן על המפה.'));return}
+ const box=el('div',{className:'map'}),note=el('div',{className:'mut',textContent:'טוען מפה…'});v.append(box,note);
+ geocode(lost);
+ loadLeaflet().then(()=>{
+  if(!box.isConnected)return;
+  if(mapObj){mapObj.remove();mapObj=null}
+  const L=window.L;mapObj=L.map(box).setView([-20,-65],3);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(mapObj);
+  const pts=located.map(coords);
+  for(let i=1;i<located.length;i++)L.polyline([pts[i-1],pts[i]],{color:'#0d2e21',weight:3,dashArray:firm(located[i])&&firm(located[i-1])?null:'6 8'}).addTo(mapObj);
+  located.forEach((s,i)=>{const pop=el('div',{dir:'rtl'},el('strong',{textContent:`${i+1}. ${s.data.place}`}),el('div',{textContent:[day(s.data.from),day(s.data.to)].filter(Boolean).join(' – ')}),el('button',{textContent:'לדף היעד',onclick:()=>{stopId=s.id;render();scrollTo(0,0)}}));
+   L.marker(pts[i],{icon:L.divIcon({className:'pin'+(firm(s)?'':' idea'),html:String(i+1),iconSize:[28,28]})}).addTo(mapObj).bindPopup(pop)});
+  if(pts.length)mapObj.fitBounds(pts,{padding:[30,30],maxZoom:8});
+  note.textContent='קו מקווקו = יעד שעוד לא סגור. המפה עצמה צריכה קליטה.';
+ }).catch(()=>{note.textContent='לא הצלחתי לטעון את המפה. בדקו את החיבור.'});
+ located.forEach((s,i)=>v.append(el('div',{className:'card row'},el('strong',{textContent:`${i+1}. ${s.data.place}`}),el('span',{className:'mut',textContent:day(s.data.from)}))));
+ if(lost.length)v.append(empty('לא מצאתי על המפה: '+lost.map(s=>s.data.place).join(', ')+'. נסו לכתוב את שם העיר באנגלית.'));
+}
+
+// ===== כרטיס חירום: מובנה בקוד, זמין בלי קליטה =====
+const MFA=['חדר מצב, משרד החוץ (ירושלים)','+97225303155'];
+const SOS={
+'ארגנטינה':{local:[['משטרה','911'],['אמבולנס','107'],['כיבוי אש','100']],emb:'שגרירות ישראל, בואנוס איירס',addr:'Av. de Mayo 701, Buenos Aires',tel:[['חירום','+5491139501427'],['מרכזייה','+541137244500']]},
+'ברזיל':{local:[['משטרה','190'],['אמבולנס','192'],['כיבוי אש','193']],emb:'שגרירות ברזיליה וקונסוליה בסאו פאולו',addr:'R. James Joule 92, São Paulo',tel:[['חירום סאו פאולו (גם וואטסאפ)','+5511972008091'],['חירום ברזיליה (גם וואטסאפ)','+5561996974271']]},
+'פרו':{local:[['משטרה','105'],['אמבולנס','106'],['כיבוי אש','116']],emb:'שגרירות ישראל, לימה',addr:'Ca. Coronel Andrés Reyes 437, San Isidro, Lima',tel:[['חירום','+51920120114'],['מרכזייה','+5114180500']]},
+'אקוודור':{local:[['חירום כללי','911']],emb:'שגרירות ישראל, קיטו',addr:'Av. La Coruña E25-48 y San Ignacio, Quito',tel:[['חירום','+59323971500']]},
+'גלפגוס':{local:[['חירום כללי','911']],emb:'שגרירות ישראל, קיטו',addr:'Av. La Coruña E25-48 y San Ignacio, Quito',tel:[['חירום','+59323971500']]},
+'בוליביה':{local:[['משטרה','110'],['אמבולנס','118'],['כיבוי אש','119']],emb:'מטופלת מהשגרירות בלימה, פרו',addr:'',tel:[['חירום (לימה)','+51920120114'],['מרכזייה (לימה)','+5114180500']],note:'תוכננה שגרירות בלה פאס. לפני ההגעה בדקו אם כבר נפתחה.'},
+"צ'ילה":{local:[['משטרה','133'],['אמבולנס','131'],['כיבוי אש','132']],emb:'שגרירות ישראל, סנטיאגו',addr:'Alonso de Córdova 5320, Las Condes, Santiago',tel:[['חירום','+56932444276'],['מרכזייה','+56227500500']]},
+'קולומביה':{local:[['חירום כללי','123']],emb:'שגרירות ישראל, בוגוטה',addr:'Ac. 26 #57-83, Bogotá',tel:[['מרכזייה','+576013277519']],note:'לא מצאתי מספר חירום נפרד. מחוץ לשעות הפעילות התקשרו לחדר המצב.'}
+};
+let sosCountry=null;
+const call=([label,num])=>el('a',{className:'call',href:'tel:'+num},el('span',{textContent:label}),el('b',{dir:'ltr',textContent:'📞 '+num}));
+function sosView(v){
+ const t=today(),here=stopOn(t)||all('stop','from').filter(inMe).find(s=>(s.data.to||s.data.from||'9')>=t);
+ const country=sosCountry||(SOS[here?.data.country]?here.data.country:'ארגנטינה'),s=SOS[country];
+ const sel=el('select',{onchange:e=>{sosCountry=e.target.value;render()}},...Object.keys(SOS).map(c=>el('option',{value:c,textContent:c})));sel.value=country;
+ v.append(el('div',{className:'card'},el('label',{},'מדינה',sel)),el('h2',{textContent:'חירום מקומי'}),el('div',{className:'card'},...s.local.map(call)),
+  el('h2',{textContent:'ישראל'}),el('div',{className:'card'},el('strong',{textContent:s.emb}),el('div',{className:'mut',dir:'ltr',style:'text-align:right',textContent:s.addr}),...s.tel.map(call),call(MFA),s.note?el('div',{className:'mut',textContent:s.note}):''));
+ const own=mine('sos');v.append(el('h2',{textContent:'הפרטים שלי'}));
+ if(!own.length)v.append(empty('הוסיפו ביטוח, איש קשר, אלרגיות וסוג דם.'));own.forEach(r=>v.append(el('div',{className:'card'},el('strong',{textContent:r.data.text}),el('div',{textContent:r.data.note}))));
+ v.append(el('button',{textContent:'+ פרט לחירום',onclick:()=>edit('sos')}),el('p',{className:'mut',textContent:'המספרים נבדקו ב-24/12/2026. מספרים משתנים, אז בדקו שוב לפני הטיסה. מחוץ לארץ חייגו עם ה-+.'}),el('a',{href:'https://embassies.gov.il',target:'_blank',rel:'noopener',textContent:'אתר הנציגויות של ישראל'}));
+}
+
 const VIEWS={
  money(v){v.append(...head('YOUR MONEY','הכסף שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(MONEYTABS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===money),onclick:()=>{money=k;render()}}))));MONEYVIEW[money](v)},
  home(v){const d=Math.round((new Date(CONFIG.start||'2027-01-15')-new Date(today()))/864e5),stops=all('stop','from').filter(inMe),next=stops.find(s=>(s.data.to||s.data.from||'9')>=today());
@@ -449,6 +515,7 @@ const VIEWS={
   v.append(hero,el('div',{className:'card row'},el('div',{style:'display:flex;gap:2px'},...people.map(p=>avatar(p.id))),el('button',{textContent:people.length+' חברים, טיול אחד ↖',onclick:()=>go('group')})));
   v.append(el('h2',{textContent:'פחות סידורים, יותר חוויות'}),el('div',{className:'tiles'},...[['money','c0','הוצאה שלי',()=>{money='myexp';go('money')}],['route','c3','מסלול',()=>go('route')],['list','c2','משימות',()=>go('list')],['group','c1','הקבוצה',()=>go('group')]].map(([i,c,t,f])=>el('button',{onclick:f},el('i',{className:c},icon(i)),t))));
   v.append(el('button',{className:'p wide',textContent:'📍 מה עושים כאן? אטרקציות ומשפטים',onclick:()=>{routeView='here';cityPick=null;go('route')}}));
+  v.append(el('div',{className:'row'},el('button',{className:'wide',textContent:'🗺️ מפת המסלול',onclick:()=>{routeView='map';go('route')}}),el('button',{className:'wide',textContent:'🆘 כרטיס חירום',onclick:()=>{routeView='sos';sosCountry=null;go('route')}})));
   v.append(el('h2',{textContent:'הדרך שלנו'}),next?stopCard(next):empty('עוד אין יעדים. הוסיפו בלשונית המסלול.'));
   v.append(el('h2',{textContent:'לפני שיוצאים לדרך'}),progress());
   v.append(el('div',{className:'card dark'},el('h2',{textContent:'אוספים רגעים. לא רק יעדים.'}),el('div',{className:'mut',textContent:'הטיול הזה הוא הסיפור שלנו.'})))},
@@ -490,7 +557,7 @@ async function load(){
  render();
 }
 function main(){
- document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}'}));
+ document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}.map{height:58vh;border-radius:18px;overflow:hidden;border:1px solid var(--line);position:relative;z-index:0;direction:ltr;margin-top:10px}nav{z-index:6}.pin{background:#0d2e21;color:#c8ef72;border:2px solid #fff;border-radius:50%;font:700 13px/24px system-ui;text-align:center;box-shadow:0 2px 6px #0006}.pin.idea{background:#7a857f;color:#fff}.call{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;background:var(--bg)}'}));
  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
  if(!window.supabase||(CONFIG.url+CONFIG.key).includes('YOUR-')){status(window.supabase?'צריך למלא את config.js לפי ההוראות.':'אין חיבור. פתחו שוב עם אינטרנט.');return}
  sb=window.supabase.createClient(CONFIG.url,CONFIG.key);loadRates();
