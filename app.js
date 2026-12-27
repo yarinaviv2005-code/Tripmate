@@ -63,7 +63,7 @@ async function save(e){
  if(kind==='budget'){data.total=Number(data.total);data.reserve=Number(data.reserve)||0;if(!(data.total>data.reserve)||data.to<data.from){$('err').textContent='בדקו את הסכומים והתאריכים.';return}}
  if(['gear','item','mytask','vax','wish'].includes(kind)){const old=rows.find(r=>r.id===id);if(old)data.done=old.data.done}
  const q=id?sb.from('records').update({data}).eq('id',id):sb.from('records').insert({kind,data,shared:KINDS[kind].shared,owner:me.id});
- const {error}=await q;if(error){$('err').textContent='השמירה נכשלה. בדקו את החיבור.';return}$('dlg').close();load();
+ const {error}=await q;if(error){$('err').textContent='השמירה נכשלה. בדקו את החיבור.';return}$('dlg').close();await load();if(kind==='myexp')budgetAlert(data);
 }
 
 const add=(kind,t)=>el('button',{className:'p',textContent:'+ '+t,onclick:()=>edit(kind)});
@@ -146,7 +146,7 @@ function quick(){
   const data={what:what.value.trim()||cat,cat,type:'יומיומית',amount:n,cur:sel.value,rate:'',ils:n*rate,date:today()};
   const {error}=await sb.from('records').insert({kind:'myexp',shared:false,owner:me.id,data});
   if(error){busy=false;err.textContent='השמירה נכשלה. בדקו את החיבור.';return}
-  try{localStorage.setItem('trip-cur',sel.value)}catch{}$('dlg').close();await load();status(`נוסף: ${data.what} · ${nis(data.ils)}`);setTimeout(()=>status(''),3000)}});
+  try{localStorage.setItem('trip-cur',sel.value)}catch{}$('dlg').close();await load();budgetAlert(data)}});
  amount.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok.click()}};
  f.append(el('h2',{textContent:'הוצאה מהירה'}),amount,conv,el('label',{},'מטבע',sel),chips,el('label',{},'על מה',what),err,el('div',{className:'row'},ok,el('button',{type:'button',textContent:'ביטול',onclick:()=>$('dlg').close()})));
  $('dlg').showModal();amount.focus();
@@ -504,10 +504,116 @@ function sosView(v){
  v.append(el('button',{textContent:'+ פרט לחירום',onclick:()=>edit('sos')}),el('p',{className:'mut',textContent:'המספרים נבדקו ב-24/12/2026. מספרים משתנים, אז בדקו שוב לפני הטיסה. מחוץ לארץ חייגו עם ה-+.'}),el('a',{href:'https://embassies.gov.il',target:'_blank',rel:'noopener',textContent:'אתר הנציגויות של ישראל'}));
 }
 
+// ===== מד יומי =====
+const WARN=0.7;
+// התקציב המומלץ ליום d: מה שנשאר (בלי ההוצאות היומיות מאותו יום והלאה), מחולק לפי יוקר היעדים
+function dayBudget(d){
+ const b=mine('budget')[0]?.data;if(!b||d>b.to)return 0;
+ const exp=mine('myexp'),left=b.total-b.reserve-sum(exp.filter(r=>!daily(r)||r.data.date<d));
+ let all_=0,first=0;
+ for(let x=d,i=0;x<=b.to&&i<800;x=addDays(x,1),i++){const w=(COST[stopOn(x)?.data.country]||COST['אחר'])[0];all_+=w;if(!i)first=w}
+ return all_?Math.max(0,left*first/all_):0;
+}
+function today_(){
+ const p=plan();if(!p)return null;
+ const used=p.spentToday,max=p.day,level=used>max+0.5?'bad':used>0&&used>=max*WARN?'warn':'ok';
+ return {p,used,max,level,left:max-used};
+}
+// מאזן החודש עד אתמול, מהיום הראשון שנרשמה בו הוצאה
+function monthBalance(b){
+ const t=today(),first=mine('myexp').filter(r=>daily(r)&&r.data.date).map(r=>r.data.date).sort()[0];
+ if(!first)return null;
+ let d=[t.slice(0,7)+'-01',b.from,first].sort().pop(),n=0,total=0;
+ for(;d<t&&d<=b.to;d=addDays(d,1),n++)total+=dayBudget(d)-sum(mine('myexp').filter(r=>daily(r)&&r.data.date===d));
+ return n?total:null;
+}
+function dailyCard(){
+ const x=today_();
+ if(!x){const has=mine('budget')[0];return el('div',{className:'card'},el('strong',{textContent:'המד היומי'}),el('div',{className:'mut',textContent:has?'תקופת התקציב הסתיימה או לא תקינה.':'הגדירו תקציב טיול כדי לראות כמה נשאר לכם להיום.'}),el('button',{className:'p',textContent:has?'עדכון תקציב':'+ הגדרת תקציב',onclick:()=>edit('budget',has)}))}
+ const {p,used,max,level,left}=x,early=today()<p.b.from,bal=early?null:monthBalance(p.b);
+ const bar=el('span');bar.style.width=Math.min(100,max>0?used/max*100:used?100:0)+'%';
+ return el('div',{className:'card meter '+level},
+  el('div',{textContent:level==='bad'?'🔴 חריגה היום':level==='warn'?`🟡 ניצלת ${Math.round(used/max*100)}% מהתקציב היומי`:'🟢 נשאר לך היום'}),
+  el('div',{className:'num',textContent:nis(Math.abs(left))}),
+  el('div',{textContent:`הוצאתי ${nis(used)} מתוך ${nis(max)}`}),el('div',{className:'bar'},bar),
+  level==='bad'?el('div',{textContent:`החריגה מתפרסת על שאר הטיול. מחר: ${nis(dayBudget(addDays(today(),1)))}`}):'',
+  bal!=null?el('div',{style:'margin-top:8px;font-weight:700',textContent:Math.abs(bal)<1?'החודש אתה מאוזן':`החודש (עד אתמול) אתה ${bal>0?'בפלוס':'במינוס'} ${nis(Math.abs(bal))}`}):'',
+  early?el('div',{className:'mut',textContent:`תצוגה מוקדמת: הטיול בתקציב מתחיל ב-${day(p.b.from)}.`}):'');
+}
+let toastTimer;
+function toast(text,level){
+ let t=$('toast');if(!t){t=el('div',{id:'toast',role:'alert'});t.onclick=()=>t.remove();document.body.append(t)}
+ t.className=level||'ok';t.textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.remove(),level&&level!=='ok'?8000:4000);
+}
+function budgetAlert(data){
+ const added=`נוסף: ${data.what} · ${nis(data.ils)}`,x=today_();
+ if(!x||data.date!==today()||data.type==='חד-פעמית (טיסה, ציוד)')return toast(added);
+ toast(added+'\n'+(x.level==='bad'?`🔴 חרגת ב-${nis(-x.left)}. החריגה מתפרסת על שאר הטיול. מחר: ${nis(dayBudget(addDays(today(),1)))}`:x.level==='warn'?`🟡 זהירות, ניצלת ${Math.round(x.used/x.max*100)}%. נשארו ${nis(x.left)} להיום`:`🟢 נשארו לך ${nis(x.left)} להיום`),x.level);
+}
+
+// ===== התראות =====
+let push={state:'?',key:null};
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const myPushRow=ep=>rows.find(r=>r.kind==='push'&&r.owner===me.id&&r.data.sub?.endpoint===ep);
+const pushData=()=>({tz:Intl.DateTimeFormat().resolvedOptions().timeZone,max:Math.round(today_()?.max||0),start:CONFIG.start||''});
+const keyBytes=k=>Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-k.length%4)%4)),c=>c.charCodeAt(0));
+async function savePush(sub){
+ const old=myPushRow(sub.endpoint),data={...old?.data,...pushData(),sub:sub.toJSON()};
+ if(old&&['tz','max','start'].every(k=>old.data[k]===data[k]))return;
+ const {error}=old?await sb.from('records').update({data}).eq('id',old.id):await sb.from('records').insert({kind:'push',shared:false,owner:me.id,data});
+ if(error)throw error;
+ if(old)old.data=data;else rows.push({id:'push-local',kind:'push',owner:me.id,shared:false,data});
+}
+// רץ אחרי כל טעינה: מעדכן את השרת באזור הזמן ובתקציב היומי
+async function syncPush(){
+ const before=push.state;
+ try{
+  if(!pushSupported())push.state='unsupported';
+  else if(Notification.permission==='denied')push.state='denied';
+  else{
+   const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+   if(sub&&Notification.permission==='granted'&&myPushRow(sub.endpoint)){await savePush(sub);push.state='on'}
+   else{if(!push.key){const {data}=await sb.functions.invoke('push',{body:{action:'key'}});push.key=data?.key||null}push.state=push.key?'off':'noserver'}
+  }
+ }catch{push.state='noserver'}
+ if(push.state!==before&&tab==='home'&&step===null&&!$('dlg').open)render();
+}
+async function enablePush(btn){
+ btn.disabled=true;
+ try{
+  // בקשת ההרשאה חייבת לצאת ישר מהלחיצה
+  if(await Notification.requestPermission()!=='granted'){push.state=Notification.permission==='denied'?'denied':'off';render();return}
+  const reg=await navigator.serviceWorker.ready;
+  await (await reg.pushManager.getSubscription())?.unsubscribe();
+  const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(push.key)});
+  await savePush(sub);push.state='on';await load();await testPush();
+ }catch{btn.disabled=false;toast('ההפעלה נכשלה. נסו שוב עם אינטרנט.','bad')}
+}
+async function testPush(){
+ toast('שולח התראת בדיקה…');
+ const {data,error}=await sb.functions.invoke('push',{body:{action:'test'}});
+ if(error||!data?.sent)toast('ההתראה לא נשלחה. בדקו את הגדרות השרת.','bad');else toast('נשלחה התראת בדיקה. היא אמורה להגיע תוך כמה שניות.');
+}
+async function disablePush(){
+ try{const sub=await(await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();if(!sub)return;
+  const old=myPushRow(sub.endpoint);if(old)await sb.from('records').delete().eq('kind','push').eq('data->sub->>endpoint',sub.endpoint);await sub.unsubscribe()}catch{}
+}
+function pushCard(){
+ const s=push.state;if(s==='on'||s==='?')return '';
+ const text={off:'תזכורת לעדכן הוצאות, סיכום יום והתראה ערב לפני טיסה או נסיעה. בערך ב-20:00.',
+  unsupported:standalone()?'המכשיר לא תומך בהתראות. באייפון צריך iOS 16.4 ומעלה.':'כדי לקבל התראות פותחים את TRIPMATE מהאייקון במסך הבית.',
+  denied:'ההתראות חסומות. אפשר לאשר אותן בהגדרות הטלפון > התראות > TRIPMATE.',
+  noserver:'שרת ההתראות עדיין לא זמין.'}[s];
+ return el('div',{className:'card'},el('strong',{textContent:'🔔 התראות לטלפון'}),el('div',{className:'mut',textContent:text}),
+  s==='off'?el('button',{className:'p wide',textContent:'הפעלת התראות',onclick:e=>enablePush(e.target)}):'');
+}
+
 const VIEWS={
  money(v){v.append(...head('YOUR MONEY','הכסף שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(MONEYTABS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===money),onclick:()=>{money=k;render()}}))));MONEYVIEW[money](v)},
  home(v){const d=Math.round((new Date(CONFIG.start||'2027-01-15')-new Date(today()))/864e5),stops=all('stop','from').filter(inMe),next=stops.find(s=>(s.data.to||s.data.from||'9')>=today());
   v.append(...head('YOUR NEXT GREAT STORY',`היי ${nameOf(me.id)}, ההרפתקה מתקרבת ✌️`,'כל התוכניות וכל הרגעים, במקום אחד.'));
+  v.append(dailyCard(),pushCard());
   const hero=el('div',{className:'hero'});hero.innerHTML=SCENE;
   if(CONFIG.photo){hero.firstChild.remove();hero.style.backgroundImage=`linear-gradient(#0002,#0007),url("${CONFIG.photo}")`}
   hero.append(el('div',{textContent:'חברים. חופש. דרום אמריקה.'}),el('div',{className:'big'},'עוד רגע,',el('br'),'אנחנו שם.'),el('div',{textContent:next?'📍 '+next.data.place:''}),el('button',{textContent:'למסלול שלנו ↖',onclick:()=>go('route')}),
@@ -520,7 +626,7 @@ const VIEWS={
   v.append(el('h2',{textContent:'לפני שיוצאים לדרך'}),progress());
   v.append(el('div',{className:'card dark'},el('h2',{textContent:'אוספים רגעים. לא רק יעדים.'}),el('div',{className:'mut',textContent:'הטיול הזה הוא הסיפור שלנו.'})))},
  route(v){routePage(v)},
- mine(v){v.append(...head('JUST FOR YOU','האזור שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(SUBS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===sub),onclick:()=>{sub=k;render()}}))));MINE[sub](v);v.append(el('div',{className:'row',style:'margin-top:24px'},el('button',{textContent:'מילוי השאלון שוב',onclick:()=>{step=0;answers={};render()}}),el('button',{textContent:'⬇ גיבוי הנתונים',onclick:backup})))},
+ mine(v){v.append(...head('JUST FOR YOU','האזור שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(SUBS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===sub),onclick:()=>{sub=k;render()}}))));MINE[sub](v);v.append(el('div',{className:'row',style:'margin-top:24px'},el('button',{textContent:'מילוי השאלון שוב',onclick:()=>{step=0;answers={};render()}}),el('button',{textContent:'⬇ גיבוי הנתונים',onclick:backup}),push.state==='on'?el('button',{textContent:'🔔 בדיקת התראה',onclick:testPush}):''))},
  list(v){v.append(...head('READY, SET, GO','משימות','מי עושה מה לפני שיוצאים.'),add('item','משימה'),progress(),el('div',{className:'chips'},...['הכל','לפני הטיסה','אריזה','קניות'].map(t=>el('button',{textContent:t,ariaPressed:String(t===filter),onclick:()=>{filter=t;render()}}))));
   const l=all('item','type').filter(r=>filter==='הכל'||r.data.type===filter);if(!l.length)v.append(empty('אין כאן משימות.'));l.forEach(r=>v.append(taskCard(r)))},
  group(v){v.append(...head('BETTER TOGETHER','האנשים שעושים את הטיול','אינסוף סיפורים. צוות אחד.'),el('div',{className:'grid'},...people.map(p=>el('div',{className:'card'},avatar(p.id),el('h2',{textContent:p.username})))));
@@ -553,16 +659,16 @@ async function load(){
  const [a,b]=await Promise.all([sb.from('profiles').select('*').order('username'),sb.from('records').select('*').limit(5000)]);
  if(me?.id!==user)return;
  if(a.error||b.error){offline=true;try{const c=JSON.parse(localStorage.getItem(cacheKey()));if(c){people=c.people;rows=c.rows;loaded=true;status('אין חיבור. מוצג המידע האחרון שנשמר.')}else status('אין חיבור.')}catch{status('אין חיבור.')}}
- else{offline=false;people=a.data;rows=b.data;loaded=true;status('');try{localStorage.setItem(cacheKey(),JSON.stringify({people,rows}))}catch{}syncDocs();if(step===null&&!rows.some(r=>r.kind==='onboard'&&r.owner===me.id)){startWizard();return}}
+ else{offline=false;people=a.data;rows=b.data;loaded=true;status('');try{localStorage.setItem(cacheKey(),JSON.stringify({people,rows}))}catch{}syncDocs();syncPush();if(step===null&&!rows.some(r=>r.kind==='onboard'&&r.owner===me.id)){startWizard();return}}
  render();
 }
 function main(){
- document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}.map{height:58vh;border-radius:18px;overflow:hidden;border:1px solid var(--line);position:relative;z-index:0;direction:ltr;margin-top:10px}nav{z-index:6}.pin{background:#0d2e21;color:#c8ef72;border:2px solid #fff;border-radius:50%;font:700 13px/24px system-ui;text-align:center;box-shadow:0 2px 6px #0006}.pin.idea{background:#7a857f;color:#fff}.call{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;background:var(--bg)}'}));
+ document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}.map{height:58vh;border-radius:18px;overflow:hidden;border:1px solid var(--line);position:relative;z-index:0;direction:ltr;margin-top:10px}nav{z-index:6}.pin{background:#0d2e21;color:#c8ef72;border:2px solid #fff;border-radius:50%;font:700 13px/24px system-ui;text-align:center;box-shadow:0 2px 6px #0006}.pin.idea{background:#7a857f;color:#fff}.call{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;background:var(--bg)}.meter.ok{background:#d6edda;border-color:#9fd1aa}.meter.warn{background:#fde8b0;border-color:#e2b84a}.meter.bad{background:#b3412e;border-color:#b3412e;color:#fff}.meter .mut{color:inherit;opacity:.8}.meter .bar{background:#0002}.meter.bad .bar span{background:#fff}#toast{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;max-width:496px;margin:auto;z-index:20;white-space:pre-line;font-weight:700;border-radius:16px;padding:14px 16px;box-shadow:0 8px 24px #0004}#toast.ok{background:#0d2e21;color:#fff}#toast.warn{background:#fde8b0;color:#12281f}#toast.bad{background:#b3412e;color:#fff}'}));
  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
  if(!window.supabase||(CONFIG.url+CONFIG.key).includes('YOUR-')){status(window.supabase?'צריך למלא את config.js לפי ההוראות.':'אין חיבור. פתחו שוב עם אינטרנט.');return}
  sb=window.supabase.createClient(CONFIG.url,CONFIG.key);loadRates();
  $('form').onsubmit=save;
- $('out').onclick=async()=>{try{localStorage.removeItem(cacheKey())}catch{}try{await caches.delete(DOCS)}catch{}await sb.auth.signOut({scope:'local'})};
+ $('out').onclick=async()=>{await disablePush();push.state='?';try{localStorage.removeItem(cacheKey())}catch{}try{await caches.delete(DOCS)}catch{}await sb.auth.signOut({scope:'local'})};
  sb.auth.onAuthStateChange((_,s)=>setTimeout(()=>{const u=s?.user||null;if(u?.id===me?.id&&(loaded||!u)){if(!u)render();return}
   me=u;loaded=false;step=null;rows=[];people=[];$('dlg').close();render();if(me)load()},0));
  addEventListener('online',()=>me&&load());

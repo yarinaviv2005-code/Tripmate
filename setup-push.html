@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>הגדרת התראות - TRIPMATE</title>
+<style>body{margin:0 auto;max-width:520px;padding:16px;background:#f9f7f0;color:#12281f;font:17px/1.5 system-ui,sans-serif}section{background:#fff;border:1px solid #e7e4da;border-radius:16px;padding:14px;margin:14px 0}h2{margin:0 0 6px;font-size:19px}button{width:100%;padding:15px;border:0;border-radius:12px;background:#0d2e21;color:#fff;font:700 17px system-ui;margin-top:8px}textarea{width:100%;box-sizing:border-box;height:90px;direction:ltr;font:11px monospace;margin-top:8px}b{direction:ltr;unicode-bidi:isolate}</style></head><body>
+<h1>הגדרת התראות</h1>
+<p>עושים פעם אחת, לפי הסדר. אין כאן סודות.</p>
+<section><h2>1. השרת</h2>
+ב-Supabase: <b>Edge Functions</b> ← <b>Deploy a new function</b> ← <b>Via Editor</b>.<br>
+בשם הפונקציה כותבים בדיוק <b>push</b>. מוחקים את כל הקוד שמופיע שם, מדביקים, ולוחצים <b>Deploy</b>.
+<textarea id="fn" readonly>// TRIPMATE - שליחת התראות. להדביק כפונקציה בשם push ב-Supabase, ולכבות Verify JWT.
+// אין כאן סודות: מפתחות ההתראות נוצרים לבד ונשמרים בטבלה push_config.
+import { createClient } from &quot;npm:@supabase/supabase-js@2&quot;;
+import webpush from &quot;npm:web-push@3.6.7&quot;;
+
+const SITE = &quot;https://yarinaviv2005-code.github.io/Tripmate/&quot;;
+const HOSTS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
+const ONCE = &quot;חד-פעמית (טיסה, ציוד)&quot;;
+const CORS = {
+  &quot;Access-Control-Allow-Origin&quot;: &quot;*&quot;,
+  &quot;Access-Control-Allow-Headers&quot;: &quot;authorization, apikey, content-type, x-client-info&quot;,
+  &quot;Access-Control-Allow-Methods&quot;: &quot;POST, OPTIONS&quot;,
+};
+const reply = (body: unknown, status = 200) =&gt;
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, &quot;Content-Type&quot;: &quot;application/json&quot; } });
+
+function secretKey(): string {
+  try {
+    const k = JSON.parse(Deno.env.get(&quot;SUPABASE_SECRET_KEYS&quot;) || &quot;{}&quot;).default;
+    if (k) return k;
+  } catch { /* נופלים למפתח הישן */ }
+  return Deno.env.get(&quot;SUPABASE_SERVICE_ROLE_KEY&quot;)!;
+}
+const db = createClient(Deno.env.get(&quot;SUPABASE_URL&quot;)!, secretKey(), { auth: { persistSession: false } });
+
+async function config(k: string) {
+  const { data, error } = await db.from(&quot;push_config&quot;).select(&quot;v&quot;).eq(&quot;k&quot;, k).maybeSingle();
+  if (error) throw new Error(&quot;push_config: &quot; + error.message);
+  return data?.v;
+}
+async function vapid() {
+  let v = await config(&quot;vapid&quot;);
+  if (!v) {
+    await db.from(&quot;push_config&quot;).upsert({ k: &quot;vapid&quot;, v: webpush.generateVAPIDKeys() }, { onConflict: &quot;k&quot;, ignoreDuplicates: true });
+    v = await config(&quot;vapid&quot;);
+  }
+  webpush.setVapidDetails(SITE, v.publicKey, v.privateKey);
+  return v;
+}
+
+// שולח למכשיר אחד. מנוי שפג תוקפו נמחק.
+async function send(row: any, msg: { title: string; body: string; tag: string }) {
+  try {
+    const url = new URL(row.data.sub.endpoint);
+    if (url.protocol !== &quot;https:&quot; || !HOSTS.some((h) =&gt; h.test(url.hostname))) return false;
+    await webpush.sendNotification(row.data.sub, JSON.stringify(msg), { TTL: 6 * 3600 });
+    return true;
+  } catch (e: any) {
+    if (e?.statusCode === 404 || e?.statusCode === 410) await db.from(&quot;records&quot;).delete().eq(&quot;id&quot;, row.id);
+    else console.error(&quot;send failed&quot;, e?.statusCode, e?.body || e?.message);
+    return false;
+  }
+}
+
+function local(tz: string, plusDays = 0) {
+  const at = new Date(Date.now() + plusDays * 864e5);
+  return {
+    date: new Intl.DateTimeFormat(&quot;en-CA&quot;, { timeZone: tz, year: &quot;numeric&quot;, month: &quot;2-digit&quot;, day: &quot;2-digit&quot; }).format(at),
+    hour: Number(new Intl.DateTimeFormat(&quot;en-GB&quot;, { timeZone: tz, hour: &quot;2-digit&quot;, hourCycle: &quot;h23&quot; }).format(at)),
+  };
+}
+const nis = (n: number) =&gt; &quot;₪&quot; + Math.abs(Math.round(n)).toLocaleString(&quot;he-IL&quot;);
+
+async function cron() {
+  const { data: subs, error } = await db.from(&quot;records&quot;).select(&quot;*&quot;).eq(&quot;kind&quot;, &quot;push&quot;);
+  if (error) throw new Error(error.message);
+  let sent = 0;
+  for (const row of subs || []) {
+    let now, tomorrow;
+    try {
+      now = local(row.data.tz);
+      tomorrow = local(row.data.tz, 1).date;
+    } catch { continue; }
+    // שולחים ב-20:00 לפי השעון המקומי, פעם אחת ביום
+    if (now.hour !== 20 || row.data.sent === now.date) continue;
+
+    const [mine, moves] = await Promise.all([
+      db.from(&quot;records&quot;).select(&quot;data&quot;).eq(&quot;owner&quot;, row.owner).in(&quot;kind&quot;, [&quot;myexp&quot;, &quot;budget&quot;]).limit(5000),
+      db.from(&quot;records&quot;).select(&quot;data&quot;).eq(&quot;kind&quot;, &quot;move&quot;).eq(&quot;data-&gt;&gt;date&quot;, tomorrow),
+    ]);
+    if (mine.error || moves.error) continue;
+
+    for (const [i, { data: m }] of (moves.data || []).entries()) {
+      if (m.who &amp;&amp; !m.who.includes(row.owner)) continue;
+      const route = [m.fromPlace, m.toPlace].filter(Boolean).join(&quot; ← &quot;);
+      if (await send(row, { title: `🧳 מחר: ${m.type || &quot;מעבר&quot;}`, body: [route, m.time &amp;&amp; &quot;יציאה ב-&quot; + m.time].filter(Boolean).join(&quot; · &quot;), tag: &quot;move&quot; + i })) sent++;
+    }
+
+    const budget = mine.data!.map((r) =&gt; r.data).find((d) =&gt; d.total);
+    const from = budget?.from || row.data.start, to = budget?.to;
+    if (from &amp;&amp; now.date &gt;= from &amp;&amp; (!to || now.date &lt;= to)) {
+      const today = mine.data!.map((r) =&gt; r.data).filter((d) =&gt; d.ils &amp;&amp; d.date === now.date &amp;&amp; d.type !== ONCE);
+      const spent = today.reduce((s, d) =&gt; s + d.ils, 0), max = Number(row.data.max) || 0;
+      const msg = !today.length
+        ? { title: &quot;💸 לא עדכנת הוצאות היום&quot;, body: &quot;דקה אחת, והמד היומי נשאר מדויק.&quot;, tag: &quot;daily&quot; }
+        : {
+          title: &quot;📊 סיכום יום&quot;,
+          body: `הוצאת ${nis(spent)}.` + (max ? (spent &gt; max ? ` 🔴 חרגת ב-${nis(spent - max)}.` : ` נשאר לך ${nis(max - spent)}.`) : &quot;&quot;),
+          tag: &quot;daily&quot;,
+        };
+      if (await send(row, msg)) sent++;
+    }
+    await db.from(&quot;records&quot;).update({ data: { ...row.data, sent: now.date } }).eq(&quot;id&quot;, row.id);
+  }
+  return sent;
+}
+
+Deno.serve(async (req: Request) =&gt; {
+  if (req.method === &quot;OPTIONS&quot;) return new Response(&quot;ok&quot;, { headers: CORS });
+  try {
+    const { action } = await req.json().catch(() =&gt; ({}));
+    const keys = await vapid();
+    if (action === &quot;key&quot;) return reply({ key: keys.publicKey });
+    if (action === &quot;test&quot;) {
+      const token = (req.headers.get(&quot;authorization&quot;) || &quot;&quot;).replace(/^Bearer /i, &quot;&quot;);
+      const { data } = await db.auth.getUser(token);
+      if (!data?.user) return reply({ error: &quot;not signed in&quot; }, 401);
+      const { data: subs } = await db.from(&quot;records&quot;).select(&quot;*&quot;).eq(&quot;kind&quot;, &quot;push&quot;).eq(&quot;owner&quot;, data.user.id);
+      let sent = 0;
+      for (const row of subs || []) if (await send(row, { title: &quot;✅ ההתראות עובדות&quot;, body: &quot;מכאן TRIPMATE יעדכן אותך.&quot;, tag: &quot;test&quot; })) sent++;
+      return reply({ sent });
+    }
+    if (action === &quot;cron&quot;) {
+      const secret = await config(&quot;cron&quot;);
+      if (!secret || req.headers.get(&quot;x-cron-secret&quot;) !== secret) return reply({ error: &quot;forbidden&quot; }, 403);
+      return reply({ sent: await cron() });
+    }
+    return reply({ error: &quot;unknown action&quot; }, 400);
+  } catch (e: any) {
+    console.error(e?.message);
+    return reply({ error: &quot;server error&quot; }, 500);
+  }
+});
+</textarea><button data-t="fn">העתק את קוד השרת</button></section>
+<section><h2>2. מתג אחד</h2>
+בעמוד של הפונקציה push, בלשונית <b>Details</b> או <b>Settings</b>: מכבים את <b>Verify JWT</b> ושומרים. (הפונקציה בודקת בעצמה מי פונה אליה.)</section>
+<section><h2>3. התזמון</h2>
+ב-<b>SQL Editor</b> ← שאילתה חדשה ← מדביקים ← <b>Run</b>. אם מופיעה אזהרה, מאשרים. בסוף אמור להופיע <b>Success</b> או מספר.
+<textarea id="sql" readonly>-- להריץ פעם אחת ב-SQL Editor, אחרי שהפונקציה push באוויר.
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+
+-- טבלה סגורה: רק השרת קורא אותה
+create table if not exists public.push_config(k text primary key, v jsonb not null);
+alter table public.push_config enable row level security;
+revoke all on public.push_config from anon, authenticated;
+grant select, insert on public.push_config to service_role;
+grant select, update, delete on public.records to service_role;
+
+-- סוד פנימי לתזמון, נוצר לבד
+insert into public.push_config values (&#x27;cron&#x27;, to_jsonb(gen_random_uuid()::text)) on conflict do nothing;
+
+-- בדיקה כל שעה עגולה
+select cron.schedule(&#x27;tripmate-push&#x27;, &#x27;0 * * * *&#x27;, $$
+  select net.http_post(
+    url := &#x27;https://vesgamttuutwfaeesikh.supabase.co/functions/v1/push&#x27;,
+    headers := jsonb_build_object(&#x27;Content-Type&#x27;,&#x27;application/json&#x27;,
+      &#x27;x-cron-secret&#x27;, (select v #&gt;&gt; &#x27;{}&#x27; from public.push_config where k=&#x27;cron&#x27;)),
+    body := &#x27;{&quot;action&quot;:&quot;cron&quot;}&#x27;::jsonb,
+    timeout_milliseconds := 20000
+  );
+$$);
+</textarea><button data-t="sql">העתק את ה-SQL</button></section>
+<section><h2>4. בטלפון</h2>
+סוגרים את TRIPMATE לגמרי, פותחים מהאייקון במסך הבית, ולוחצים <b>הפעלת התראות</b> ← <b>Allow</b>. אמורה להגיע התראת בדיקה. כל חבר עושה את זה בטלפון שלו.</section>
+<script>for(const b of document.querySelectorAll('button'))b.onclick=async()=>{const t=document.getElementById(b.dataset.t),name=b.textContent;try{await navigator.clipboard.writeText(t.value);b.textContent='הועתק ✓'}catch{t.focus();t.setSelectionRange(0,t.value.length);b.textContent='מסומן. לחצו העתק'}setTimeout(()=>b.textContent=name,2500)}</script>
+</body></html>
