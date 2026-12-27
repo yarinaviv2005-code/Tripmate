@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Apple Pay - TRIPMATE</title>
+<style>body{margin:0 auto;max-width:520px;padding:16px;background:#f9f7f0;color:#12281f;font:17px/1.5 system-ui,sans-serif}section{background:#fff;border:1px solid #e7e4da;border-radius:16px;padding:14px;margin:14px 0}h2{margin:0 0 6px;font-size:19px}button{width:100%;padding:15px;border:0;border-radius:12px;background:#0d2e21;color:#fff;font:700 17px system-ui;margin-top:8px}textarea{width:100%;box-sizing:border-box;height:90px;direction:ltr;font:11px monospace;margin-top:8px}b{direction:ltr;unicode-bidi:isolate}</style></head><body>
+<h1>רישום אוטומטי מ-Apple Pay</h1>
+<p>חלק א' עושים פעם אחת לכל הקבוצה. חלק ב' כל אחד בטלפון שלו.</p>
+<h2>א. השרת (רק מי שהקים)</h2>
+<section><h2>1. עדכון הקוד</h2>ב-Supabase: <b>Edge Functions</b> ← <b>push</b> ← לשונית <b>Code</b>. מוחקים את כל הקוד, מדביקים את החדש, ולוחצים <b>Deploy</b>. לא יוצרים פונקציה חדשה. אחר כך בודקים ש-<b>Verify JWT</b> עדיין כבוי.
+<textarea id="fn" readonly>// TRIPMATE - שליחת התראות. להדביק כפונקציה בשם push ב-Supabase, ולכבות Verify JWT.
+// אין כאן סודות: מפתחות ההתראות נוצרים לבד ונשמרים בטבלה push_config.
+import { createClient } from &quot;npm:@supabase/supabase-js@2&quot;;
+import webpush from &quot;npm:web-push@3.6.7&quot;;
+
+const SITE = &quot;https://yarinaviv2005-code.github.io/Tripmate/&quot;;
+const HOSTS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
+const ONCE = &quot;חד-פעמית (טיסה, ציוד)&quot;;
+const CORS = {
+  &quot;Access-Control-Allow-Origin&quot;: &quot;*&quot;,
+  &quot;Access-Control-Allow-Headers&quot;: &quot;authorization, apikey, content-type, x-client-info&quot;,
+  &quot;Access-Control-Allow-Methods&quot;: &quot;POST, OPTIONS&quot;,
+};
+const reply = (body: unknown, status = 200) =&gt;
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, &quot;Content-Type&quot;: &quot;application/json&quot; } });
+
+function secretKey(): string {
+  try {
+    const k = JSON.parse(Deno.env.get(&quot;SUPABASE_SECRET_KEYS&quot;) || &quot;{}&quot;).default;
+    if (k) return k;
+  } catch { /* נופלים למפתח הישן */ }
+  return Deno.env.get(&quot;SUPABASE_SERVICE_ROLE_KEY&quot;)!;
+}
+const db = createClient(Deno.env.get(&quot;SUPABASE_URL&quot;)!, secretKey(), { auth: { persistSession: false } });
+
+async function config(k: string) {
+  const { data, error } = await db.from(&quot;push_config&quot;).select(&quot;v&quot;).eq(&quot;k&quot;, k).maybeSingle();
+  if (error) throw new Error(&quot;push_config: &quot; + error.message);
+  return data?.v;
+}
+async function vapid() {
+  let v = await config(&quot;vapid&quot;);
+  if (!v) {
+    await db.from(&quot;push_config&quot;).upsert({ k: &quot;vapid&quot;, v: webpush.generateVAPIDKeys() }, { onConflict: &quot;k&quot;, ignoreDuplicates: true });
+    v = await config(&quot;vapid&quot;);
+  }
+  webpush.setVapidDetails(SITE, v.publicKey, v.privateKey);
+  return v;
+}
+
+// שולח למכשיר אחד. מנוי שפג תוקפו נמחק.
+async function send(row: any, msg: { title: string; body: string; tag: string }) {
+  try {
+    const url = new URL(row.data.sub.endpoint);
+    if (url.protocol !== &quot;https:&quot; || !HOSTS.some((h) =&gt; h.test(url.hostname))) return false;
+    await webpush.sendNotification(row.data.sub, JSON.stringify(msg), { TTL: 6 * 3600 });
+    return true;
+  } catch (e: any) {
+    if (e?.statusCode === 404 || e?.statusCode === 410) await db.from(&quot;records&quot;).delete().eq(&quot;id&quot;, row.id);
+    else console.error(&quot;send failed&quot;, e?.statusCode, e?.body || e?.message);
+    return false;
+  }
+}
+
+function local(tz: string, plusDays = 0) {
+  const at = new Date(Date.now() + plusDays * 864e5);
+  return {
+    date: new Intl.DateTimeFormat(&quot;en-CA&quot;, { timeZone: tz, year: &quot;numeric&quot;, month: &quot;2-digit&quot;, day: &quot;2-digit&quot; }).format(at),
+    hour: Number(new Intl.DateTimeFormat(&quot;en-GB&quot;, { timeZone: tz, hour: &quot;2-digit&quot;, hourCycle: &quot;h23&quot; }).format(at)),
+  };
+}
+const nis = (n: number) =&gt; &quot;₪&quot; + Math.abs(Math.round(n)).toLocaleString(&quot;he-IL&quot;);
+
+async function cron() {
+  const { data: subs, error } = await db.from(&quot;records&quot;).select(&quot;*&quot;).eq(&quot;kind&quot;, &quot;push&quot;);
+  if (error) throw new Error(error.message);
+  let sent = 0;
+  for (const row of subs || []) {
+    let now, tomorrow;
+    try {
+      now = local(row.data.tz);
+      tomorrow = local(row.data.tz, 1).date;
+    } catch { continue; }
+    // שולחים ב-20:00 לפי השעון המקומי, פעם אחת ביום
+    if (now.hour !== 20 || row.data.sent === now.date) continue;
+
+    const [mine, moves] = await Promise.all([
+      db.from(&quot;records&quot;).select(&quot;data&quot;).eq(&quot;owner&quot;, row.owner).in(&quot;kind&quot;, [&quot;myexp&quot;, &quot;budget&quot;]).limit(5000),
+      db.from(&quot;records&quot;).select(&quot;data&quot;).eq(&quot;kind&quot;, &quot;move&quot;).eq(&quot;data-&gt;&gt;date&quot;, tomorrow),
+    ]);
+    if (mine.error || moves.error) continue;
+
+    for (const [i, { data: m }] of (moves.data || []).entries()) {
+      if (m.who &amp;&amp; !m.who.includes(row.owner)) continue;
+      const route = [m.fromPlace, m.toPlace].filter(Boolean).join(&quot; ← &quot;);
+      if (await send(row, { title: `🧳 מחר: ${m.type || &quot;מעבר&quot;}`, body: [route, m.time &amp;&amp; &quot;יציאה ב-&quot; + m.time].filter(Boolean).join(&quot; · &quot;), tag: &quot;move&quot; + i })) sent++;
+    }
+
+    const budget = mine.data!.map((r) =&gt; r.data).find((d) =&gt; d.total);
+    const from = budget?.from || row.data.start, to = budget?.to;
+    if (from &amp;&amp; now.date &gt;= from &amp;&amp; (!to || now.date &lt;= to)) {
+      const today = mine.data!.map((r) =&gt; r.data).filter((d) =&gt; d.ils &amp;&amp; d.date === now.date &amp;&amp; d.type !== ONCE);
+      const spent = today.reduce((s, d) =&gt; s + d.ils, 0), max = Number(row.data.max) || 0;
+      const msg = !today.length
+        ? { title: &quot;💸 לא עדכנת הוצאות היום&quot;, body: &quot;דקה אחת, והמד היומי נשאר מדויק.&quot;, tag: &quot;daily&quot; }
+        : {
+          title: &quot;📊 סיכום יום&quot;,
+          body: `הוצאת ${nis(spent)}.` + (max ? (spent &gt; max ? ` 🔴 חרגת ב-${nis(spent - max)}.` : ` נשאר לך ${nis(max - spent)}.`) : &quot;&quot;),
+          tag: &quot;daily&quot;,
+        };
+      if (await send(row, msg)) sent++;
+    }
+    await db.from(&quot;records&quot;).update({ data: { ...row.data, sent: now.date } }).eq(&quot;id&quot;, row.id);
+  }
+  return sent;
+}
+
+// ===== תשלומי Apple Pay (מהקיצור באייפון) =====
+const LOCAL: Record&lt;string, string&gt; = { &quot;ארגנטינה&quot;: &quot;ARS&quot;, &quot;צ&#x27;ילה&quot;: &quot;CLP&quot;, &quot;קולומביה&quot;: &quot;COP&quot;, &quot;ברזיל&quot;: &quot;BRL&quot;, &quot;פרו&quot;: &quot;PEN&quot;, &quot;בוליביה&quot;: &quot;BOB&quot; };
+function currency(raw: string, country?: string): string | null {
+  const s = raw.toUpperCase();
+  if (/₪|ILS|NIS|ש&quot;ח|ש״ח/.test(s)) return &quot;ILS&quot;;
+  const code = s.match(/(?&lt;![A-Z])(USD|ARS|BRL|PEN|BOB|CLP|COP)(?![A-Z])/);
+  if (code) return code[1];
+  if (/US\s?\$/.test(s)) return &quot;USD&quot;;
+  if (/R\$/.test(s)) return &quot;BRL&quot;;
+  if (/S\/|SOL/.test(s)) return &quot;PEN&quot;;
+  if (/BS\.?(?![A-Z])/.test(s)) return &quot;BOB&quot;;
+  if (s.includes(&quot;$&quot;)) return LOCAL[country || &quot;&quot;] || &quot;USD&quot;;
+  return null; // מטבע לא מוכר או חסר - לא מנחשים
+}
+function amountOf(raw: string): number {
+  const s = (raw.match(/\d[\d.,\s\u00a0\u202f&#x27;]*/)?.[0] || &quot;&quot;).replace(/[\s\u00a0\u202f&#x27;]/g, &quot;&quot;).replace(/[.,]+$/, &quot;&quot;);
+  const last = Math.max(s.lastIndexOf(&quot;.&quot;), s.lastIndexOf(&quot;,&quot;));
+  if (last &lt; 0) return Number(s);
+  const mixed = s.includes(&quot;.&quot;) &amp;&amp; s.includes(&quot;,&quot;);
+  // שלוש ספרות אחרי המפריד = אלפים (15.000 פזו)
+  if (!mixed &amp;&amp; s.length - last - 1 === 3) return Number(s.replace(/[.,]/g, &quot;&quot;));
+  return Number(s.slice(0, last).replace(/[.,]/g, &quot;&quot;) + &quot;.&quot; + s.slice(last + 1));
+}
+function category(m: string) {
+  const t: [RegExp, string][] = [
+    [/hostel|hotel|airbnb|booking|hospedaje|pousada|hostal/i, &quot;לינה&quot;],
+    [/uber|cabify|didi|taxi|bus|metro|latam|airlines|flybondi|sky|gett|rail|רכבת|מונית/i, &quot;תחבורה&quot;],
+    [/bar\b|pub|cerveza|brew|disco|club/i, &quot;בילויים&quot;],
+    [/tour|museo|museum|parque|park|entrada|ticket/i, &quot;אטרקציות&quot;],
+    [/restaur|cafe|café|coffee|pizza|burger|mcdonald|starbucks|food|panader|supermerc|market|carrefour|kiosk|aroma|שופרסל|קפה|מסעד/i, &quot;אוכל&quot;],
+  ];
+  return t.find(([re]) =&gt; re.test(m))?.[1] || &quot;אחר&quot;;
+}
+
+async function pay(token: string, body: any) {
+  const fail = (message: string, status = 400) =&gt; reply({ ok: false, message }, status);
+  if (!/^[0-9a-f]{48}$/.test(token)) return fail(&quot;כתובת לא תקינה.&quot;, 403);
+  const { data: w } = await db.from(&quot;records&quot;).select(&quot;*&quot;).eq(&quot;kind&quot;, &quot;wallet&quot;).eq(&quot;data-&gt;&gt;token&quot;, token).maybeSingle();
+  if (!w) return fail(&quot;הכתובת לא מוכרת. העתיקו אותה מחדש מהאפליקציה.&quot;, 403);
+  const owner = w.owner;
+  const { data: subs } = await db.from(&quot;records&quot;).select(&quot;*&quot;).eq(&quot;kind&quot;, &quot;push&quot;).eq(&quot;owner&quot;, owner);
+  const tell = async (title: string, text: string) =&gt; { for (const row of subs || []) await send(row, { title, body: text, tag: &quot;pay&quot; + Date.now() }); };
+
+  const raw = String(body?.amount ?? &quot;&quot;).slice(0, 40);
+  const merchant = String(body?.merchant ?? &quot;&quot;).trim().slice(0, 60) || &quot;Apple Pay&quot;;
+  const today = local(w.data.tz || &quot;Asia/Jerusalem&quot;).date;
+  const { data: mine, error } = await db.from(&quot;records&quot;).select(&quot;kind,data&quot;).eq(&quot;owner&quot;, owner).in(&quot;kind&quot;, [&quot;myexp&quot;, &quot;budget&quot;]).limit(5000);
+  const { data: stops } = await db.from(&quot;records&quot;).select(&quot;data&quot;).eq(&quot;kind&quot;, &quot;stop&quot;);
+  if (error) return fail(&quot;שגיאה בקריאת הנתונים.&quot;, 500);
+  const stop = (stops || []).map((r) =&gt; r.data).find((s) =&gt; (!s.who || s.who.includes(owner)) &amp;&amp; s.from &amp;&amp; s.from &lt;= today &amp;&amp; today &lt;= (s.to || s.from));
+
+  const amount = amountOf(raw);
+  let cur = currency(raw, stop?.country);
+  // מספר בלי מטבע, ולא בתוך יעד בטיול: שקלים
+  if (!cur &amp;&amp; !stop &amp;&amp; /^[\d.,\s]+$/.test(raw)) cur = &quot;ILS&quot;;
+  let rate = 1;
+  if (cur &amp;&amp; cur !== &quot;ILS&quot;) {
+    try {
+      const j = await (await fetch(&quot;https://open.er-api.com/v6/latest/ILS&quot;)).json();
+      rate = 1 / j.rates[cur];
+    } catch { rate = NaN; }
+  }
+  if (!(amount &gt; 0) || !cur || !(rate &gt; 0)) {
+    console.error(&quot;pay not parsed:&quot;, JSON.stringify(raw));
+    const text = `${merchant}: ${raw || &quot;בלי סכום&quot;}. הוסיפו ידנית.`;
+    await tell(&quot;⚠️ התשלום לא נרשם&quot;, text);
+    return fail(&quot;לא נרשם. &quot; + text);
+  }
+
+  // אותו תשלום פעמיים בתוך דקה נרשם פעם אחת
+  const dup = (mine || []).some((r) =&gt; r.data.via === &quot;applepay&quot; &amp;&amp; r.data.raw === raw &amp;&amp; r.data.what === merchant &amp;&amp; Date.now() - r.data.at &lt; 60000);
+  if (dup) return reply({ ok: true, message: &quot;כבר נרשם.&quot; });
+
+  const ils = amount * rate;
+  const data = { what: merchant, cat: category(merchant), type: &quot;יומיומית&quot;, amount, cur, rate: &quot;&quot;, ils, date: today, via: &quot;applepay&quot;, raw, at: Date.now() };
+  const ins = await db.from(&quot;records&quot;).insert({ kind: &quot;myexp&quot;, shared: false, owner, data });
+  if (ins.error) { console.error(ins.error.message); return fail(&quot;השמירה נכשלה.&quot;, 500); }
+
+  const budget = (mine || []).map((r) =&gt; r.data).find((d) =&gt; d.total);
+  const max = Number(subs?.[0]?.data.max) || 0;
+  let left = &quot;&quot;;
+  if (max &amp;&amp; budget &amp;&amp; today &gt;= budget.from &amp;&amp; today &lt;= budget.to) {
+    const spent = (mine || []).map((r) =&gt; r.data).filter((d) =&gt; d.ils &amp;&amp; !d.total &amp;&amp; d.date === today &amp;&amp; d.type !== ONCE).reduce((s, d) =&gt; s + d.ils, ils);
+    left = spent &gt; max ? `🔴 חרגת היום ב-${nis(spent - max)}` : spent &gt;= max * 0.7 ? `🟡 נשארו ${nis(max - spent)} להיום` : `🟢 נשארו ${nis(max - spent)} להיום`;
+  }
+  const text = `${merchant} · ${nis(ils)}`;
+  await tell(&quot;💳 נרשמה הוצאה&quot;, [text, left].filter(Boolean).join(&quot;\n&quot;));
+  return reply({ ok: true, message: &quot;נרשם: &quot; + text });
+}
+
+Deno.serve(async (req: Request) =&gt; {
+  if (req.method === &quot;OPTIONS&quot;) return new Response(&quot;ok&quot;, { headers: CORS });
+  try {
+    const body = await req.json().catch(() =&gt; ({}));
+    const { action } = body;
+    const keys = await vapid();
+    const token = new URL(req.url).searchParams.get(&quot;pay&quot;);
+    if (token !== null &amp;&amp; req.method === &quot;POST&quot;) return await pay(token, body);
+    if (action === &quot;key&quot;) return reply({ key: keys.publicKey });
+    if (action === &quot;test&quot;) {
+      const token = (req.headers.get(&quot;authorization&quot;) || &quot;&quot;).replace(/^Bearer /i, &quot;&quot;);
+      const { data } = await db.auth.getUser(token);
+      if (!data?.user) return reply({ error: &quot;not signed in&quot; }, 401);
+      const { data: subs } = await db.from(&quot;records&quot;).select(&quot;*&quot;).eq(&quot;kind&quot;, &quot;push&quot;).eq(&quot;owner&quot;, data.user.id);
+      let sent = 0;
+      for (const row of subs || []) if (await send(row, { title: &quot;✅ ההתראות עובדות&quot;, body: &quot;מכאן TRIPMATE יעדכן אותך.&quot;, tag: &quot;test&quot; })) sent++;
+      return reply({ sent });
+    }
+    if (action === &quot;cron&quot;) {
+      const secret = await config(&quot;cron&quot;);
+      if (!secret || req.headers.get(&quot;x-cron-secret&quot;) !== secret) return reply({ error: &quot;forbidden&quot; }, 403);
+      return reply({ sent: await cron() });
+    }
+    return reply({ error: &quot;unknown action&quot; }, 400);
+  } catch (e: any) {
+    console.error(e?.message);
+    return reply({ error: &quot;server error&quot; }, 500);
+  }
+});
+</textarea><button data-t="fn">העתק את קוד השרת</button></section>
+<section><h2>2. שורת SQL אחת</h2>ב-<b>SQL Editor</b> ← שאילתה חדשה ← מדביקים ← <b>Run</b>.
+<textarea id="sql" readonly>grant insert on public.records to service_role;
+</textarea><button data-t="sql">העתק את ה-SQL</button></section>
+<h2>ב. בטלפון</h2>
+<section><h2>1. הכתובת האישית</h2>ב-TRIPMATE: <b>כסף</b> ← <b>הוצאות</b> ← <b>הפעלה</b> ← <b>בדיקה</b>. אם נרשמה הוצאה של ₪1, השרת עובד (אפשר למחוק אותה). אז לוחצים <b>העתקת הכתובת שלי</b>.</section>
+<section><h2>2. אוטומציה</h2>באפליקציית <b>Shortcuts</b> (קיצורים): <b>Automation</b> ← <b>+</b> ← <b>Wallet</b> (או Transaction) ← בוחרים כרטיסים ← <b>Run Immediately</b> ← <b>Next</b> ← <b>New Blank Automation</b>.</section>
+<section><h2>3. הפעולה</h2>מחפשים ומוסיפים <b>Get Contents of URL</b>.<br>בשדה URL מדביקים את הכתובת.<br>פותחים את החץ <b>&gt;</b>: ‏<b>Method</b> = <b>POST</b>, ‏<b>Request Body</b> = <b>JSON</b>.<br><br>
+<b>Add new field</b> ← <b>Text</b>. ב-Key כותבים <b>amount</b> (באות קטנה). ב-Value בוחרים <b>Shortcut Input</b>, לוחצים עליו ובוחרים <b>Amount</b>.<br><br>
+<b>Add new field</b> ← <b>Text</b>. ב-Key כותבים <b>merchant</b>. ב-Value: ‏<b>Shortcut Input</b> ← <b>Merchant</b>.<br><br>לוחצים <b>Done</b>.</section>
+<section><h2>4. בדיקה אמיתית</h2>משלמים סכום קטן ב-Apple Pay. אמורה להופיע ההוצאה בטאב <b>הוצאות</b>, ואם ההתראות דלוקות גם התראה. בדקו שהסכום והמטבע נכונים.</section>
+<script>for(const b of document.querySelectorAll('button'))b.onclick=async()=>{const t=document.getElementById(b.dataset.t),name=b.textContent;try{await navigator.clipboard.writeText(t.value);b.textContent='הועתק ✓'}catch{t.focus();t.setSelectionRange(0,t.value.length);b.textContent='מסומן. לחצו העתק'}setTimeout(()=>b.textContent=name,2500)}</script>
+</body></html>

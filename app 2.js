@@ -63,7 +63,7 @@ async function save(e){
  if(kind==='budget'){data.total=Number(data.total);data.reserve=Number(data.reserve)||0;if(!(data.total>data.reserve)||data.to<data.from){$('err').textContent='בדקו את הסכומים והתאריכים.';return}}
  if(['gear','item','mytask','vax','wish'].includes(kind)){const old=rows.find(r=>r.id===id);if(old)data.done=old.data.done}
  const q=id?sb.from('records').update({data}).eq('id',id):sb.from('records').insert({kind,data,shared:KINDS[kind].shared,owner:me.id});
- const {error}=await q;if(error){$('err').textContent='השמירה נכשלה. בדקו את החיבור.';return}$('dlg').close();load();
+ const {error}=await q;if(error){$('err').textContent='השמירה נכשלה. בדקו את החיבור.';return}$('dlg').close();await load();if(kind==='myexp')budgetAlert(data);
 }
 
 const add=(kind,t)=>el('button',{className:'p',textContent:'+ '+t,onclick:()=>edit(kind)});
@@ -146,7 +146,7 @@ function quick(){
   const data={what:what.value.trim()||cat,cat,type:'יומיומית',amount:n,cur:sel.value,rate:'',ils:n*rate,date:today()};
   const {error}=await sb.from('records').insert({kind:'myexp',shared:false,owner:me.id,data});
   if(error){busy=false;err.textContent='השמירה נכשלה. בדקו את החיבור.';return}
-  try{localStorage.setItem('trip-cur',sel.value)}catch{}$('dlg').close();await load();status(`נוסף: ${data.what} · ${nis(data.ils)}`);setTimeout(()=>status(''),3000)}});
+  try{localStorage.setItem('trip-cur',sel.value)}catch{}$('dlg').close();await load();budgetAlert(data)}});
  amount.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok.click()}};
  f.append(el('h2',{textContent:'הוצאה מהירה'}),amount,conv,el('label',{},'מטבע',sel),chips,el('label',{},'על מה',what),err,el('div',{className:'row'},ok,el('button',{type:'button',textContent:'ביטול',onclick:()=>$('dlg').close()})));
  $('dlg').showModal();amount.focus();
@@ -177,7 +177,7 @@ const MONEYVIEW={
    const usual=rates.USD?p.usd*rates.USD:0;if(usual&&p.day<usual)v.append(el('div',{className:'card',textContent:`⚠️ תרמילאי מוציא ביעד הזה בערך ${nis(usual)} ביום. לפי התקציב שלכם יהיה צפוף.`}));
    v.append(meter('היום',p.spentToday,p.day),meter(today()<p.b.from?'החודש הראשון בטיול':'החודש',p.monthSpent,p.month),el('div',{className:'card row'},el('span',{textContent:'נשאר לכל הטיול (כולל רזרבה)'}),el('strong',{textContent:nis(p.left)})))}
   v.append(el('button',{className:'p',textContent:old?'עדכון תקציב הטיול':'+ הגדרת תקציב',onclick:()=>edit('budget',old)}))},
- myexp(v){v.append(el('div',{className:'row',style:'justify-content:flex-start'},el('button',{className:'p',textContent:'⚡ הוצאה מהירה',onclick:quick}),el('button',{textContent:'+ הוצאה מפורטת',onclick:()=>edit('myexp')})));const l=mine('myexp').reverse();if(!l.length)v.append(empty('אין עדיין הוצאות.'));else v.append(el('h2',{textContent:'סה"כ '+nis(sum(l))}));
+ myexp(v){v.append(walletCard(),el('div',{className:'row',style:'justify-content:flex-start'},el('button',{className:'p',textContent:'⚡ הוצאה מהירה',onclick:quick}),el('button',{textContent:'+ הוצאה מפורטת',onclick:()=>edit('myexp')})));const l=mine('myexp').reverse();if(!l.length)v.append(empty('אין עדיין הוצאות.'));else v.append(el('h2',{textContent:'סה"כ '+nis(sum(l))}));
   l.forEach(r=>v.append(card(r,`${r.data.what} · ${nis(r.data.ils)}`,[r.data.cat,`${r.data.amount} ${r.data.cur}`,day(r.data.date)].filter(Boolean).join(' · '))))},
  cash(v){const has=sum(mine('cash'));v.append(el('p',{className:'mut',textContent:'כמה יש לכם ואיפה.'}),el('div',{className:'card'},el('div',{className:'mut',textContent:'נשאר לי'}),el('div',{className:'num',textContent:nis(has-sum(mine('myexp')))})),add('cash','כסף'));
   mine('cash').forEach(r=>v.append(card(r,`${r.data.what} · ${nis(r.data.ils)}`,`${r.data.amount} ${r.data.cur}`)))},
@@ -345,9 +345,9 @@ function routePage(v){
  if(s)return stopPage(v,s);
  stopId=null;
  v.append(...head('ONE TRIP. ENDLESS POSSIBILITIES','הדרך שלנו','סוגרים יעד, והכל מסתדר בלוח.'),el('div',{className:'row'},add('stop','יעד'),add('move','מעבר')),
-  el('div',{className:'chips'},...[['cal','לוח שנה'],['list','לוח זמנים'],['here','כאן ועכשיו'],['info','מידע']].map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===routeView),onclick:()=>{routeView=k;render()}}))));
- if(routeView==='cal'||routeView==='list')v.append(el('label',{className:'row',style:'justify-content:flex-start;color:var(--ink)'},el('input',{type:'checkbox',checked:onlyMine,onchange:e=>{onlyMine=e.target.checked;pick=null;render()}}),'רק המסלול שלי'));
- if(routeView==='cal')calendar(v);else if(routeView==='list')schedule(v);else if(routeView==='here')hereView(v);else info(v);
+  el('div',{className:'chips'},...[['cal','לוח שנה'],['list','לוח זמנים'],['map','מפה'],['here','כאן ועכשיו'],['sos','🆘 חירום'],['info','מידע']].map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===routeView),onclick:()=>{routeView=k;render()}}))));
+ if(routeView==='cal'||routeView==='list'||routeView==='map')v.append(el('label',{className:'row',style:'justify-content:flex-start;color:var(--ink)'},el('input',{type:'checkbox',checked:onlyMine,onchange:e=>{onlyMine=e.target.checked;pick=null;render()}}),'רק המסלול שלי'));
+ if(routeView==='cal')calendar(v);else if(routeView==='list')schedule(v);else if(routeView==='here')hereView(v);else if(routeView==='map')mapView(v);else if(routeView==='sos')sosView(v);else info(v);
  const ids=new Set(rows.filter(r=>r.kind==='stop').map(r=>r.id)),lost=all('stay','from').filter(r=>!ids.has(r.data.stop));
  if(lost.length){v.append(el('h2',{textContent:'לינות בלי יעד'}));lost.forEach(r=>v.append(stayCard(r)))}
 }
@@ -438,10 +438,206 @@ function hereView(v){
  for(const [he,es,esp,por,porp] of PHRASES[phraseCat]){const text=pt?por:es;v.append(el('div',{className:'card row'},el('div',{},el('div',{className:'mut',textContent:he}),el('strong',{dir:'ltr',textContent:text,style:'display:block;text-align:right'}),el('div',{textContent:pt?porp:esp})),el('button',{textContent:'🔊',ariaLabel:'השמעה',onclick:()=>speak(text,pt?'pt-BR':'es-ES')})))}
 }
 
+// ===== מפת מסלול =====
+const PLACES_KEY='trip-places';
+let places={};try{places=JSON.parse(localStorage.getItem(PLACES_KEY))||{}}catch{}
+let mapObj=null,leafletLoading=null,geocoding=false;
+function loadLeaflet(){
+ if(window.L)return Promise.resolve();
+ if(!leafletLoading)leafletLoading=new Promise((ok,no)=>{const base='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.';
+  document.head.append(el('link',{rel:'stylesheet',href:base+'css',crossOrigin:'anonymous'}));
+  document.head.append(el('script',{src:base+'js',crossOrigin:'anonymous',onload:ok,onerror:()=>{leafletLoading=null;no()}}))});
+ return leafletLoading;
+}
+const coords=s=>{const c=findCity(s.data.place);if(c)return[c[3],c[4]];const p=places[s.data.place];return p||null};
+async function geocode(list){
+ if(geocoding)return;geocoding=true;let found=false;
+ for(const s of list){const name=s.data.place;if(coords(s)||name in places)continue;
+  try{const j=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=he&countrycodes=ar,br,pe,ec,bo,cl,co&q='+encodeURIComponent(name))).json();
+   places[name]=j[0]?[Number(j[0].lat),Number(j[0].lon)]:0;found=true;try{localStorage.setItem(PLACES_KEY,JSON.stringify(places))}catch{}}catch{break}
+  await new Promise(r=>setTimeout(r,1100))}
+ geocoding=false;if(found&&tab==='route'&&routeView==='map'&&!$('dlg').open)render();
+}
+function mapView(v){
+ const stops=shown('stop','from'),located=stops.filter(coords),lost=stops.filter(s=>!coords(s));
+ if(!stops.length){v.append(empty('הוסיפו יעדים, והם יופיעו כאן על המפה.'));return}
+ const box=el('div',{className:'map'}),note=el('div',{className:'mut',textContent:'טוען מפה…'});v.append(box,note);
+ geocode(lost);
+ loadLeaflet().then(()=>{
+  if(!box.isConnected)return;
+  if(mapObj){mapObj.remove();mapObj=null}
+  const L=window.L;mapObj=L.map(box).setView([-20,-65],3);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(mapObj);
+  const pts=located.map(coords);
+  for(let i=1;i<located.length;i++)L.polyline([pts[i-1],pts[i]],{color:'#0d2e21',weight:3,dashArray:firm(located[i])&&firm(located[i-1])?null:'6 8'}).addTo(mapObj);
+  located.forEach((s,i)=>{const pop=el('div',{dir:'rtl'},el('strong',{textContent:`${i+1}. ${s.data.place}`}),el('div',{textContent:[day(s.data.from),day(s.data.to)].filter(Boolean).join(' – ')}),el('button',{textContent:'לדף היעד',onclick:()=>{stopId=s.id;render();scrollTo(0,0)}}));
+   L.marker(pts[i],{icon:L.divIcon({className:'pin'+(firm(s)?'':' idea'),html:String(i+1),iconSize:[28,28]})}).addTo(mapObj).bindPopup(pop)});
+  if(pts.length)mapObj.fitBounds(pts,{padding:[30,30],maxZoom:8});
+  note.textContent='קו מקווקו = יעד שעוד לא סגור. המפה עצמה צריכה קליטה.';
+ }).catch(()=>{note.textContent='לא הצלחתי לטעון את המפה. בדקו את החיבור.'});
+ located.forEach((s,i)=>v.append(el('div',{className:'card row'},el('strong',{textContent:`${i+1}. ${s.data.place}`}),el('span',{className:'mut',textContent:day(s.data.from)}))));
+ if(lost.length)v.append(empty('לא מצאתי על המפה: '+lost.map(s=>s.data.place).join(', ')+'. נסו לכתוב את שם העיר באנגלית.'));
+}
+
+// ===== כרטיס חירום: מובנה בקוד, זמין בלי קליטה =====
+const MFA=['חדר מצב, משרד החוץ (ירושלים)','+97225303155'];
+const SOS={
+'ארגנטינה':{local:[['משטרה','911'],['אמבולנס','107'],['כיבוי אש','100']],emb:'שגרירות ישראל, בואנוס איירס',addr:'Av. de Mayo 701, Buenos Aires',tel:[['חירום','+5491139501427'],['מרכזייה','+541137244500']]},
+'ברזיל':{local:[['משטרה','190'],['אמבולנס','192'],['כיבוי אש','193']],emb:'שגרירות ברזיליה וקונסוליה בסאו פאולו',addr:'R. James Joule 92, São Paulo',tel:[['חירום סאו פאולו (גם וואטסאפ)','+5511972008091'],['חירום ברזיליה (גם וואטסאפ)','+5561996974271']]},
+'פרו':{local:[['משטרה','105'],['אמבולנס','106'],['כיבוי אש','116']],emb:'שגרירות ישראל, לימה',addr:'Ca. Coronel Andrés Reyes 437, San Isidro, Lima',tel:[['חירום','+51920120114'],['מרכזייה','+5114180500']]},
+'אקוודור':{local:[['חירום כללי','911']],emb:'שגרירות ישראל, קיטו',addr:'Av. La Coruña E25-48 y San Ignacio, Quito',tel:[['חירום','+59323971500']]},
+'גלפגוס':{local:[['חירום כללי','911']],emb:'שגרירות ישראל, קיטו',addr:'Av. La Coruña E25-48 y San Ignacio, Quito',tel:[['חירום','+59323971500']]},
+'בוליביה':{local:[['משטרה','110'],['אמבולנס','118'],['כיבוי אש','119']],emb:'מטופלת מהשגרירות בלימה, פרו',addr:'',tel:[['חירום (לימה)','+51920120114'],['מרכזייה (לימה)','+5114180500']],note:'תוכננה שגרירות בלה פאס. לפני ההגעה בדקו אם כבר נפתחה.'},
+"צ'ילה":{local:[['משטרה','133'],['אמבולנס','131'],['כיבוי אש','132']],emb:'שגרירות ישראל, סנטיאגו',addr:'Alonso de Córdova 5320, Las Condes, Santiago',tel:[['חירום','+56932444276'],['מרכזייה','+56227500500']]},
+'קולומביה':{local:[['חירום כללי','123']],emb:'שגרירות ישראל, בוגוטה',addr:'Ac. 26 #57-83, Bogotá',tel:[['מרכזייה','+576013277519']],note:'לא מצאתי מספר חירום נפרד. מחוץ לשעות הפעילות התקשרו לחדר המצב.'}
+};
+let sosCountry=null;
+const call=([label,num])=>el('a',{className:'call',href:'tel:'+num},el('span',{textContent:label}),el('b',{dir:'ltr',textContent:'📞 '+num}));
+function sosView(v){
+ const t=today(),here=stopOn(t)||all('stop','from').filter(inMe).find(s=>(s.data.to||s.data.from||'9')>=t);
+ const country=sosCountry||(SOS[here?.data.country]?here.data.country:'ארגנטינה'),s=SOS[country];
+ const sel=el('select',{onchange:e=>{sosCountry=e.target.value;render()}},...Object.keys(SOS).map(c=>el('option',{value:c,textContent:c})));sel.value=country;
+ v.append(el('div',{className:'card'},el('label',{},'מדינה',sel)),el('h2',{textContent:'חירום מקומי'}),el('div',{className:'card'},...s.local.map(call)),
+  el('h2',{textContent:'ישראל'}),el('div',{className:'card'},el('strong',{textContent:s.emb}),el('div',{className:'mut',dir:'ltr',style:'text-align:right',textContent:s.addr}),...s.tel.map(call),call(MFA),s.note?el('div',{className:'mut',textContent:s.note}):''));
+ const own=mine('sos');v.append(el('h2',{textContent:'הפרטים שלי'}));
+ if(!own.length)v.append(empty('הוסיפו ביטוח, איש קשר, אלרגיות וסוג דם.'));own.forEach(r=>v.append(el('div',{className:'card'},el('strong',{textContent:r.data.text}),el('div',{textContent:r.data.note}))));
+ v.append(el('button',{textContent:'+ פרט לחירום',onclick:()=>edit('sos')}),el('p',{className:'mut',textContent:'המספרים נבדקו ב-24/12/2026. מספרים משתנים, אז בדקו שוב לפני הטיסה. מחוץ לארץ חייגו עם ה-+.'}),el('a',{href:'https://embassies.gov.il',target:'_blank',rel:'noopener',textContent:'אתר הנציגויות של ישראל'}));
+}
+
+// ===== מד יומי =====
+const WARN=0.7;
+// התקציב המומלץ ליום d: מה שנשאר (בלי ההוצאות היומיות מאותו יום והלאה), מחולק לפי יוקר היעדים
+function dayBudget(d){
+ const b=mine('budget')[0]?.data;if(!b||d>b.to)return 0;
+ const exp=mine('myexp'),left=b.total-b.reserve-sum(exp.filter(r=>!daily(r)||r.data.date<d));
+ let all_=0,first=0;
+ for(let x=d,i=0;x<=b.to&&i<800;x=addDays(x,1),i++){const w=(COST[stopOn(x)?.data.country]||COST['אחר'])[0];all_+=w;if(!i)first=w}
+ return all_?Math.max(0,left*first/all_):0;
+}
+function today_(){
+ const p=plan();if(!p)return null;
+ const used=p.spentToday,max=p.day,level=used>max+0.5?'bad':used>0&&used>=max*WARN?'warn':'ok';
+ return {p,used,max,level,left:max-used};
+}
+// מאזן החודש עד אתמול, מהיום הראשון שנרשמה בו הוצאה
+function monthBalance(b){
+ const t=today(),first=mine('myexp').filter(r=>daily(r)&&r.data.date).map(r=>r.data.date).sort()[0];
+ if(!first)return null;
+ let d=[t.slice(0,7)+'-01',b.from,first].sort().pop(),n=0,total=0;
+ for(;d<t&&d<=b.to;d=addDays(d,1),n++)total+=dayBudget(d)-sum(mine('myexp').filter(r=>daily(r)&&r.data.date===d));
+ return n?total:null;
+}
+function dailyCard(){
+ const x=today_();
+ if(!x){const has=mine('budget')[0];return el('div',{className:'card'},el('strong',{textContent:'המד היומי'}),el('div',{className:'mut',textContent:has?'תקופת התקציב הסתיימה או לא תקינה.':'הגדירו תקציב טיול כדי לראות כמה נשאר לכם להיום.'}),el('button',{className:'p',textContent:has?'עדכון תקציב':'+ הגדרת תקציב',onclick:()=>edit('budget',has)}))}
+ const {p,used,max,level,left}=x,early=today()<p.b.from,bal=early?null:monthBalance(p.b);
+ const bar=el('span');bar.style.width=Math.min(100,max>0?used/max*100:used?100:0)+'%';
+ return el('div',{className:'card meter '+level},
+  el('div',{textContent:level==='bad'?'🔴 חריגה היום':level==='warn'?`🟡 ניצלת ${Math.round(used/max*100)}% מהתקציב היומי`:'🟢 נשאר לך היום'}),
+  el('div',{className:'num',textContent:nis(Math.abs(left))}),
+  el('div',{textContent:`הוצאתי ${nis(used)} מתוך ${nis(max)}`}),el('div',{className:'bar'},bar),
+  level==='bad'?el('div',{textContent:`החריגה מתפרסת על שאר הטיול. מחר: ${nis(dayBudget(addDays(today(),1)))}`}):'',
+  bal!=null?el('div',{style:'margin-top:8px;font-weight:700',textContent:Math.abs(bal)<1?'החודש אתה מאוזן':`החודש (עד אתמול) אתה ${bal>0?'בפלוס':'במינוס'} ${nis(Math.abs(bal))}`}):'',
+  early?el('div',{className:'mut',textContent:`תצוגה מוקדמת: הטיול בתקציב מתחיל ב-${day(p.b.from)}.`}):'');
+}
+let toastTimer;
+function toast(text,level){
+ let t=$('toast');if(!t){t=el('div',{id:'toast',role:'alert'});t.onclick=()=>t.remove();document.body.append(t)}
+ t.className=level||'ok';t.textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.remove(),level&&level!=='ok'?8000:4000);
+}
+function budgetAlert(data){
+ const added=`נוסף: ${data.what} · ${nis(data.ils)}`,x=today_();
+ if(!x||data.date!==today()||data.type==='חד-פעמית (טיסה, ציוד)')return toast(added);
+ toast(added+'\n'+(x.level==='bad'?`🔴 חרגת ב-${nis(-x.left)}. החריגה מתפרסת על שאר הטיול. מחר: ${nis(dayBudget(addDays(today(),1)))}`:x.level==='warn'?`🟡 זהירות, ניצלת ${Math.round(x.used/x.max*100)}%. נשארו ${nis(x.left)} להיום`:`🟢 נשארו לך ${nis(x.left)} להיום`),x.level);
+}
+
+// ===== התראות =====
+let push={state:'?',key:null};
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const myPushRow=ep=>rows.find(r=>r.kind==='push'&&r.owner===me.id&&r.data.sub?.endpoint===ep);
+const pushData=()=>({tz:Intl.DateTimeFormat().resolvedOptions().timeZone,max:Math.round(today_()?.max||0),start:CONFIG.start||''});
+const keyBytes=k=>Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-k.length%4)%4)),c=>c.charCodeAt(0));
+async function savePush(sub){
+ const old=myPushRow(sub.endpoint),data={...old?.data,...pushData(),sub:sub.toJSON()};
+ if(old&&['tz','max','start'].every(k=>old.data[k]===data[k]))return;
+ const {error}=old?await sb.from('records').update({data}).eq('id',old.id):await sb.from('records').insert({kind:'push',shared:false,owner:me.id,data});
+ if(error)throw error;
+ if(old)old.data=data;else rows.push({id:'push-local',kind:'push',owner:me.id,shared:false,data});
+}
+// רץ אחרי כל טעינה: מעדכן את השרת באזור הזמן ובתקציב היומי
+async function syncPush(){
+ const before=push.state;
+ try{
+  if(!pushSupported())push.state='unsupported';
+  else if(Notification.permission==='denied')push.state='denied';
+  else{
+   const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+   if(sub&&Notification.permission==='granted'&&myPushRow(sub.endpoint)){await savePush(sub);push.state='on'}
+   else{if(!push.key){const {data}=await sb.functions.invoke('push',{body:{action:'key'}});push.key=data?.key||null}push.state=push.key?'off':'noserver'}
+  }
+ }catch{push.state='noserver'}
+ if(push.state!==before&&tab==='home'&&step===null&&!$('dlg').open)render();
+}
+async function enablePush(btn){
+ btn.disabled=true;
+ try{
+  // בקשת ההרשאה חייבת לצאת ישר מהלחיצה
+  if(await Notification.requestPermission()!=='granted'){push.state=Notification.permission==='denied'?'denied':'off';render();return}
+  const reg=await navigator.serviceWorker.ready;
+  await (await reg.pushManager.getSubscription())?.unsubscribe();
+  const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(push.key)});
+  await savePush(sub);push.state='on';await load();await testPush();
+ }catch{btn.disabled=false;toast('ההפעלה נכשלה. נסו שוב עם אינטרנט.','bad')}
+}
+async function testPush(){
+ toast('שולח התראת בדיקה…');
+ const {data,error}=await sb.functions.invoke('push',{body:{action:'test'}});
+ if(error||!data?.sent)toast('ההתראה לא נשלחה. בדקו את הגדרות השרת.','bad');else toast('נשלחה התראת בדיקה. היא אמורה להגיע תוך כמה שניות.');
+}
+async function disablePush(){
+ try{const sub=await(await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();if(!sub)return;
+  const old=myPushRow(sub.endpoint);if(old)await sb.from('records').delete().eq('kind','push').eq('data->sub->>endpoint',sub.endpoint);await sub.unsubscribe()}catch{}
+}
+function pushCard(){
+ const s=push.state;if(s==='on'||s==='?')return '';
+ const text={off:'תזכורת לעדכן הוצאות, סיכום יום והתראה ערב לפני טיסה או נסיעה. בערך ב-20:00.',
+  unsupported:standalone()?'המכשיר לא תומך בהתראות. באייפון צריך iOS 16.4 ומעלה.':'כדי לקבל התראות פותחים את TRIPMATE מהאייקון במסך הבית.',
+  denied:'ההתראות חסומות. אפשר לאשר אותן בהגדרות הטלפון > התראות > TRIPMATE.',
+  noserver:'שרת ההתראות עדיין לא זמין.'}[s];
+ return el('div',{className:'card'},el('strong',{textContent:'🔔 התראות לטלפון'}),el('div',{className:'mut',textContent:text}),
+  s==='off'?el('button',{className:'p wide',textContent:'הפעלת התראות',onclick:e=>enablePush(e.target)}):'');
+}
+
+// ===== Apple Pay =====
+const walletRow=()=>rows.find(r=>r.kind==='wallet'&&r.owner===me.id);
+const walletUrl=()=>CONFIG.url+'/functions/v1/push?pay='+walletRow().data.token;
+const newToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+async function saveWallet(data){
+ const old=walletRow();
+ const {error}=old?await sb.from('records').update({data}).eq('id',old.id):await sb.from('records').insert({kind:'wallet',shared:false,owner:me.id,data});
+ if(error){toast('השמירה נכשלה. בדקו את החיבור.','bad');return false}
+ return true;
+}
+// השרת צריך את אזור הזמן כדי לרשום את התאריך הנכון
+function syncWallet(){const w=walletRow(),tz=Intl.DateTimeFormat().resolvedOptions().timeZone;if(w&&w.data.tz!==tz)saveWallet({...w.data,tz})}
+function walletCard(){
+ const w=walletRow(),box=el('div',{className:'card'},el('strong',{textContent:'💳 רישום אוטומטי מ-Apple Pay'}),el('div',{className:'mut',textContent:w?'כל תשלום ב-Apple Pay נרשם לבד, אחרי שמגדירים את הקיצור פעם אחת. הכתובת אישית, לא לשתף.':'תשלום ב-Apple Pay יירשם כאן לבד. מזומן וכרטיס פלסטיק מוסיפים ידנית.'}));
+ const make=async(msg)=>{if(offline)return toast('צריך אינטרנט.','bad');if(await saveWallet({token:newToken(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone})){await load();toast(msg)}};
+ if(!w){box.append(el('button',{className:'p wide',textContent:'הפעלה',onclick:()=>make('נוצרה כתובת אישית.')}));return box}
+ box.append(el('button',{className:'p wide',textContent:'העתקת הכתובת שלי',onclick:async()=>{try{await navigator.clipboard.writeText(walletUrl());toast('הכתובת הועתקה.')}catch{prompt('העתיקו את הכתובת:',walletUrl())}}}),
+  el('a',{className:'btn',href:'setup-pay.html',target:'_blank',textContent:'הוראות'}),' ',
+  el('button',{textContent:'בדיקה',onclick:async e=>{e.target.disabled=true;toast('בודק…');
+   try{const j=await(await fetch(walletUrl(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:'₪1.00',merchant:'בדיקה'})})).json();await load();toast(j.message||'השרת עדיין לא עודכן.',j.ok?'ok':'bad')}catch{toast('השרת לא עונה.','bad')}e.target.disabled=false}}),' ',
+  el('button',{textContent:'החלפת כתובת',onclick:()=>make('נוצרה כתובת חדשה. עדכנו אותה בקיצור.')}));
+ return box;
+}
+
 const VIEWS={
  money(v){v.append(...head('YOUR MONEY','הכסף שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(MONEYTABS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===money),onclick:()=>{money=k;render()}}))));MONEYVIEW[money](v)},
  home(v){const d=Math.round((new Date(CONFIG.start||'2027-01-15')-new Date(today()))/864e5),stops=all('stop','from').filter(inMe),next=stops.find(s=>(s.data.to||s.data.from||'9')>=today());
   v.append(...head('YOUR NEXT GREAT STORY',`היי ${nameOf(me.id)}, ההרפתקה מתקרבת ✌️`,'כל התוכניות וכל הרגעים, במקום אחד.'));
+  v.append(dailyCard(),pushCard());
   const hero=el('div',{className:'hero'});hero.innerHTML=SCENE;
   if(CONFIG.photo){hero.firstChild.remove();hero.style.backgroundImage=`linear-gradient(#0002,#0007),url("${CONFIG.photo}")`}
   hero.append(el('div',{textContent:'חברים. חופש. דרום אמריקה.'}),el('div',{className:'big'},'עוד רגע,',el('br'),'אנחנו שם.'),el('div',{textContent:next?'📍 '+next.data.place:''}),el('button',{textContent:'למסלול שלנו ↖',onclick:()=>go('route')}),
@@ -449,11 +645,12 @@ const VIEWS={
   v.append(hero,el('div',{className:'card row'},el('div',{style:'display:flex;gap:2px'},...people.map(p=>avatar(p.id))),el('button',{textContent:people.length+' חברים, טיול אחד ↖',onclick:()=>go('group')})));
   v.append(el('h2',{textContent:'פחות סידורים, יותר חוויות'}),el('div',{className:'tiles'},...[['money','c0','הוצאה שלי',()=>{money='myexp';go('money')}],['route','c3','מסלול',()=>go('route')],['list','c2','משימות',()=>go('list')],['group','c1','הקבוצה',()=>go('group')]].map(([i,c,t,f])=>el('button',{onclick:f},el('i',{className:c},icon(i)),t))));
   v.append(el('button',{className:'p wide',textContent:'📍 מה עושים כאן? אטרקציות ומשפטים',onclick:()=>{routeView='here';cityPick=null;go('route')}}));
+  v.append(el('div',{className:'row'},el('button',{className:'wide',textContent:'🗺️ מפת המסלול',onclick:()=>{routeView='map';go('route')}}),el('button',{className:'wide',textContent:'🆘 כרטיס חירום',onclick:()=>{routeView='sos';sosCountry=null;go('route')}})));
   v.append(el('h2',{textContent:'הדרך שלנו'}),next?stopCard(next):empty('עוד אין יעדים. הוסיפו בלשונית המסלול.'));
   v.append(el('h2',{textContent:'לפני שיוצאים לדרך'}),progress());
   v.append(el('div',{className:'card dark'},el('h2',{textContent:'אוספים רגעים. לא רק יעדים.'}),el('div',{className:'mut',textContent:'הטיול הזה הוא הסיפור שלנו.'})))},
  route(v){routePage(v)},
- mine(v){v.append(...head('JUST FOR YOU','האזור שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(SUBS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===sub),onclick:()=>{sub=k;render()}}))));MINE[sub](v);v.append(el('div',{className:'row',style:'margin-top:24px'},el('button',{textContent:'מילוי השאלון שוב',onclick:()=>{step=0;answers={};render()}}),el('button',{textContent:'⬇ גיבוי הנתונים',onclick:backup})))},
+ mine(v){v.append(...head('JUST FOR YOU','האזור שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(SUBS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===sub),onclick:()=>{sub=k;render()}}))));MINE[sub](v);v.append(el('div',{className:'row',style:'margin-top:24px'},el('button',{textContent:'מילוי השאלון שוב',onclick:()=>{step=0;answers={};render()}}),el('button',{textContent:'⬇ גיבוי הנתונים',onclick:backup}),push.state==='on'?el('button',{textContent:'🔔 בדיקת התראה',onclick:testPush}):''))},
  list(v){v.append(...head('READY, SET, GO','משימות','מי עושה מה לפני שיוצאים.'),add('item','משימה'),progress(),el('div',{className:'chips'},...['הכל','לפני הטיסה','אריזה','קניות'].map(t=>el('button',{textContent:t,ariaPressed:String(t===filter),onclick:()=>{filter=t;render()}}))));
   const l=all('item','type').filter(r=>filter==='הכל'||r.data.type===filter);if(!l.length)v.append(empty('אין כאן משימות.'));l.forEach(r=>v.append(taskCard(r)))},
  group(v){v.append(...head('BETTER TOGETHER','האנשים שעושים את הטיול','אינסוף סיפורים. צוות אחד.'),el('div',{className:'grid'},...people.map(p=>el('div',{className:'card'},avatar(p.id),el('h2',{textContent:p.username})))));
@@ -486,16 +683,16 @@ async function load(){
  const [a,b]=await Promise.all([sb.from('profiles').select('*').order('username'),sb.from('records').select('*').limit(5000)]);
  if(me?.id!==user)return;
  if(a.error||b.error){offline=true;try{const c=JSON.parse(localStorage.getItem(cacheKey()));if(c){people=c.people;rows=c.rows;loaded=true;status('אין חיבור. מוצג המידע האחרון שנשמר.')}else status('אין חיבור.')}catch{status('אין חיבור.')}}
- else{offline=false;people=a.data;rows=b.data;loaded=true;status('');try{localStorage.setItem(cacheKey(),JSON.stringify({people,rows}))}catch{}syncDocs();if(step===null&&!rows.some(r=>r.kind==='onboard'&&r.owner===me.id)){startWizard();return}}
+ else{offline=false;people=a.data;rows=b.data;loaded=true;status('');try{localStorage.setItem(cacheKey(),JSON.stringify({people,rows}))}catch{}syncDocs();syncPush();syncWallet();if(step===null&&!rows.some(r=>r.kind==='onboard'&&r.owner===me.id)){startWizard();return}}
  render();
 }
 function main(){
- document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}'}));
+ document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}.map{height:58vh;border-radius:18px;overflow:hidden;border:1px solid var(--line);position:relative;z-index:0;direction:ltr;margin-top:10px}nav{z-index:6}.pin{background:#0d2e21;color:#c8ef72;border:2px solid #fff;border-radius:50%;font:700 13px/24px system-ui;text-align:center;box-shadow:0 2px 6px #0006}.pin.idea{background:#7a857f;color:#fff}.call{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;background:var(--bg)}.meter.ok{background:#d6edda;border-color:#9fd1aa}.meter.warn{background:#fde8b0;border-color:#e2b84a}.meter.bad{background:#b3412e;border-color:#b3412e;color:#fff}.meter .mut{color:inherit;opacity:.8}.meter .bar{background:#0002}.meter.bad .bar span{background:#fff}#toast{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;max-width:496px;margin:auto;z-index:20;white-space:pre-line;font-weight:700;border-radius:16px;padding:14px 16px;box-shadow:0 8px 24px #0004}#toast.ok{background:#0d2e21;color:#fff}#toast.warn{background:#fde8b0;color:#12281f}#toast.bad{background:#b3412e;color:#fff}'}));
  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
  if(!window.supabase||(CONFIG.url+CONFIG.key).includes('YOUR-')){status(window.supabase?'צריך למלא את config.js לפי ההוראות.':'אין חיבור. פתחו שוב עם אינטרנט.');return}
  sb=window.supabase.createClient(CONFIG.url,CONFIG.key);loadRates();
  $('form').onsubmit=save;
- $('out').onclick=async()=>{try{localStorage.removeItem(cacheKey())}catch{}try{await caches.delete(DOCS)}catch{}await sb.auth.signOut({scope:'local'})};
+ $('out').onclick=async()=>{await disablePush();push.state='?';try{localStorage.removeItem(cacheKey())}catch{}try{await caches.delete(DOCS)}catch{}await sb.auth.signOut({scope:'local'})};
  sb.auth.onAuthStateChange((_,s)=>setTimeout(()=>{const u=s?.user||null;if(u?.id===me?.id&&(loaded||!u)){if(!u)render();return}
   me=u;loaded=false;step=null;rows=[];people=[];$('dlg').close();render();if(me)load()},0));
  addEventListener('online',()=>me&&load());
