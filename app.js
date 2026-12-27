@@ -177,7 +177,7 @@ const MONEYVIEW={
    const usual=rates.USD?p.usd*rates.USD:0;if(usual&&p.day<usual)v.append(el('div',{className:'card',textContent:`⚠️ תרמילאי מוציא ביעד הזה בערך ${nis(usual)} ביום. לפי התקציב שלכם יהיה צפוף.`}));
    v.append(meter('היום',p.spentToday,p.day),meter(today()<p.b.from?'החודש הראשון בטיול':'החודש',p.monthSpent,p.month),el('div',{className:'card row'},el('span',{textContent:'נשאר לכל הטיול (כולל רזרבה)'}),el('strong',{textContent:nis(p.left)})))}
   v.append(el('button',{className:'p',textContent:old?'עדכון תקציב הטיול':'+ הגדרת תקציב',onclick:()=>edit('budget',old)}))},
- myexp(v){v.append(el('div',{className:'row',style:'justify-content:flex-start'},el('button',{className:'p',textContent:'⚡ הוצאה מהירה',onclick:quick}),el('button',{textContent:'+ הוצאה מפורטת',onclick:()=>edit('myexp')})));const l=mine('myexp').reverse();if(!l.length)v.append(empty('אין עדיין הוצאות.'));else v.append(el('h2',{textContent:'סה"כ '+nis(sum(l))}));
+ myexp(v){v.append(walletCard(),el('div',{className:'row',style:'justify-content:flex-start'},el('button',{className:'p',textContent:'⚡ הוצאה מהירה',onclick:quick}),el('button',{textContent:'+ הוצאה מפורטת',onclick:()=>edit('myexp')})));const l=mine('myexp').reverse();if(!l.length)v.append(empty('אין עדיין הוצאות.'));else v.append(el('h2',{textContent:'סה"כ '+nis(sum(l))}));
   l.forEach(r=>v.append(card(r,`${r.data.what} · ${nis(r.data.ils)}`,[r.data.cat,`${r.data.amount} ${r.data.cur}`,day(r.data.date)].filter(Boolean).join(' · '))))},
  cash(v){const has=sum(mine('cash'));v.append(el('p',{className:'mut',textContent:'כמה יש לכם ואיפה.'}),el('div',{className:'card'},el('div',{className:'mut',textContent:'נשאר לי'}),el('div',{className:'num',textContent:nis(has-sum(mine('myexp')))})),add('cash','כסף'));
   mine('cash').forEach(r=>v.append(card(r,`${r.data.what} · ${nis(r.data.ils)}`,`${r.data.amount} ${r.data.cur}`)))},
@@ -609,6 +609,30 @@ function pushCard(){
   s==='off'?el('button',{className:'p wide',textContent:'הפעלת התראות',onclick:e=>enablePush(e.target)}):'');
 }
 
+// ===== Apple Pay =====
+const walletRow=()=>rows.find(r=>r.kind==='wallet'&&r.owner===me.id);
+const walletUrl=()=>CONFIG.url+'/functions/v1/push?pay='+walletRow().data.token;
+const newToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+async function saveWallet(data){
+ const old=walletRow();
+ const {error}=old?await sb.from('records').update({data}).eq('id',old.id):await sb.from('records').insert({kind:'wallet',shared:false,owner:me.id,data});
+ if(error){toast('השמירה נכשלה. בדקו את החיבור.','bad');return false}
+ return true;
+}
+// השרת צריך את אזור הזמן כדי לרשום את התאריך הנכון
+function syncWallet(){const w=walletRow(),tz=Intl.DateTimeFormat().resolvedOptions().timeZone;if(w&&w.data.tz!==tz)saveWallet({...w.data,tz})}
+function walletCard(){
+ const w=walletRow(),box=el('div',{className:'card'},el('strong',{textContent:'💳 רישום אוטומטי מ-Apple Pay'}),el('div',{className:'mut',textContent:w?'כל תשלום ב-Apple Pay נרשם לבד, אחרי שמגדירים את הקיצור פעם אחת. הכתובת אישית, לא לשתף.':'תשלום ב-Apple Pay יירשם כאן לבד. מזומן וכרטיס פלסטיק מוסיפים ידנית.'}));
+ const make=async(msg)=>{if(offline)return toast('צריך אינטרנט.','bad');if(await saveWallet({token:newToken(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone})){await load();toast(msg)}};
+ if(!w){box.append(el('button',{className:'p wide',textContent:'הפעלה',onclick:()=>make('נוצרה כתובת אישית.')}));return box}
+ box.append(el('button',{className:'p wide',textContent:'העתקת הכתובת שלי',onclick:async()=>{try{await navigator.clipboard.writeText(walletUrl());toast('הכתובת הועתקה.')}catch{prompt('העתיקו את הכתובת:',walletUrl())}}}),
+  el('a',{className:'btn',href:'setup-pay.html',target:'_blank',textContent:'הוראות'}),' ',
+  el('button',{textContent:'בדיקה',onclick:async e=>{e.target.disabled=true;toast('בודק…');
+   try{const j=await(await fetch(walletUrl(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:'₪1.00',merchant:'בדיקה'})})).json();await load();toast(j.message||'השרת עדיין לא עודכן.',j.ok?'ok':'bad')}catch{toast('השרת לא עונה.','bad')}e.target.disabled=false}}),' ',
+  el('button',{textContent:'החלפת כתובת',onclick:()=>make('נוצרה כתובת חדשה. עדכנו אותה בקיצור.')}));
+ return box;
+}
+
 const VIEWS={
  money(v){v.append(...head('YOUR MONEY','הכסף שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(MONEYTABS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===money),onclick:()=>{money=k;render()}}))));MONEYVIEW[money](v)},
  home(v){const d=Math.round((new Date(CONFIG.start||'2027-01-15')-new Date(today()))/864e5),stops=all('stop','from').filter(inMe),next=stops.find(s=>(s.data.to||s.data.from||'9')>=today());
@@ -659,7 +683,7 @@ async function load(){
  const [a,b]=await Promise.all([sb.from('profiles').select('*').order('username'),sb.from('records').select('*').limit(5000)]);
  if(me?.id!==user)return;
  if(a.error||b.error){offline=true;try{const c=JSON.parse(localStorage.getItem(cacheKey()));if(c){people=c.people;rows=c.rows;loaded=true;status('אין חיבור. מוצג המידע האחרון שנשמר.')}else status('אין חיבור.')}catch{status('אין חיבור.')}}
- else{offline=false;people=a.data;rows=b.data;loaded=true;status('');try{localStorage.setItem(cacheKey(),JSON.stringify({people,rows}))}catch{}syncDocs();syncPush();if(step===null&&!rows.some(r=>r.kind==='onboard'&&r.owner===me.id)){startWizard();return}}
+ else{offline=false;people=a.data;rows=b.data;loaded=true;status('');try{localStorage.setItem(cacheKey(),JSON.stringify({people,rows}))}catch{}syncDocs();syncPush();syncWallet();if(step===null&&!rows.some(r=>r.kind==='onboard'&&r.owner===me.id)){startWizard();return}}
  render();
 }
 function main(){
