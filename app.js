@@ -82,7 +82,7 @@ const MINE={
  diary(v){v.append(add('diary','דף ביומן'));const l=mine('diary').reverse();if(!l.length)v.append(empty('היומן מחכה ליום הראשון.'));l.forEach(r=>v.append(card(r,r.data.text,day(r.data.date),el('div',{textContent:r.data.note||''}))))}
 };
 
-const ICON={money:'M12 2v20M17 6H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6',home:'M3 11 12 3l9 8v10h-6v-7H9v7H3z',route:'M12 21s-7-6-7-12a7 7 0 0 1 14 0c0 6-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',mine:'M4 7h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4zM4 7V5l12-2v4M16 13h2',list:'M2 12l5 5L18 6M12 16l1 1L23 7',group:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6'};
+const ICON={more:'M4 7h16M4 12h16M4 17h16',next:'M15 5l-7 7 7 7',prev:'M9 5l7 7-7 7',plus:'M12 5v14M5 12h14',map:'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',sos:'M12 3 2 20h20zM12 10v4M12 17v.5',here:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM16 8l-2.5 5.5L8 16l2.5-5.5z',fx:'M4 8h15l-4-4M20 16H5l4 4',info:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 11v6M12 7v.5',bag:'M5 8h14v13H5zM9 8V5a3 3 0 0 1 6 0v3',doc:'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h6',book:'M4 4h6a2 2 0 0 1 2 2v14a3 3 0 0 0-3-2H4zM20 4h-6a2 2 0 0 0-2 2v14a3 3 0 0 1 3-2h5z',heart:'M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-3 4.5 4.5 0 0 1 8 3c0 6-8 11-8 11z',shield:'M12 2l8 3v6c0 6-4 9-8 11-4-2-8-5-8-11V5zM9 12l2 2 4-4',bell:'M6 17V10a6 6 0 0 1 12 0v7l2 2H4zM10 22h4',down:'M12 3v13M6 11l6 6 6-6M4 21h16',form:'M5 4h14v17H5zM9 2h6v4H9zM9 12h6M9 16h4',out:'M10 4H4v16h6M16 8l4 4-4 4M20 12H9',money:'M12 2v20M17 6H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6',home:'M3 11 12 3l9 8v10h-6v-7H9v7H3z',route:'M12 21s-7-6-7-12a7 7 0 0 1 14 0c0 6-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',mine:'M4 7h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4zM4 7V5l12-2v4M16 13h2',list:'M2 12l5 5L18 6M12 16l1 1L23 7',group:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6'};
 function icon(k){const n='http://www.w3.org/2000/svg',s=document.createElementNS(n,'svg'),p=document.createElementNS(n,'path');for(const [a,v] of Object.entries({width:22,height:22,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linejoin':'round'}))s.setAttribute(a,v);p.setAttribute('d',ICON[k]);s.append(p);return s}
 const avatar=id=>el('span',{className:'av c'+Math.max(0,people.findIndex(p=>p.id===id))%4,textContent:nameOf(id).slice(0,2)});
 const go=t=>{stopId=null;hereStop=null;pick=null;tab=t;render();scrollTo(0,0)};
@@ -633,38 +633,60 @@ function walletCard(){
  return box;
 }
 
+// ===== ניווט ומסך "עוד" =====
+const NAV=[['home','הבית'],['route','מסלול'],['add','הוצאה'],['money','כסף'],['more','תפריט']];
+const UNDER_MORE=['more','mine','list','group'];
+const toRoute=view=>()=>{routeView=view;if(view==='here')cityPick=null;if(view==='sos')sosCountry=null;go('route')};
+const toMine=k=>()=>{sub=k;go('mine')};
+const toMoney=k=>()=>{money=k;go('money')};
+const tiles=list=>el('div',{className:'menu'},...list.map(([i,c,t,f])=>el('button',{onclick:f},el('i',{className:c},icon(i)),el('span',{textContent:t}))));
+function moreView(v){
+ const row=([i,c,t,f],red)=>el('button',{className:red?'red':'',onclick:f},el('i',{className:c},icon(i)),el('span',{textContent:t}),icon('next'));
+ const section=(t,list)=>v.append(el('h3',{className:'sec',textContent:t}),el('div',{className:'list'},...list.map(x=>row(x,x[0]==='out'))));
+ v.append(el('h1',{textContent:'תפריט'}),el('div',{className:'profile'},avatar(me.id),el('div',{},el('strong',{textContent:nameOf(me.id)}),el('small',{textContent:people.length>1?people.length+' חברים בטיול':'הטיול הגדול'}))));
+ section('בטיול',[['map','c0','מפת המסלול',toRoute('map')],['here','c3','כאן ועכשיו',toRoute('here')],['sos','c1','כרטיס חירום',toRoute('sos')],['info','c2','כניסה למדינות',toRoute('info')],['fx','c0','המרת מטבע',toMoney('fx')]]);
+ section('הקבוצה',[['list','c2','משימות קבוצתיות',()=>go('list')],['doc','c3','מסמכים משותפים',toMine('sdocs')],['group','c1','חברים ועדכונים',()=>go('group')]]);
+ section('שלי',[['bag','c0','ציוד',toMine('gear')],['doc','c3','מסמכים אישיים',toMine('docs')],['list','c2','משימות שלי',toMine('mytask')],['book','c1','יומן',toMine('diary')],['heart','c1','מקומות לראות',toMine('wish')],['shield','c0','חיסונים',toMine('vax')],['sos','c2','פרטים לחירום',toMine('sos')]]);
+ section('הגדרות',[...(push.state==='on'?[['bell','c2','בדיקת התראה',testPush]]:[]),['down','c0','גיבוי הנתונים',backup],['form','c3','מילוי השאלון שוב',()=>{step=0;answers={};render()}],['out','c1','יציאה',()=>$('out').click()]]);
+}
+function navBar(){
+ $('nav').replaceChildren(...NAV.map(([k,t])=>k==='add'?el('button',{className:'plus',ariaLabel:'הוספת הוצאה',onclick:quick},icon('plus')):
+  el('button',{ariaCurrent:(k===tab||(k==='more'&&UNDER_MORE.includes(tab)))?'page':'false',onclick:()=>go(k)},icon(k),t)));
+ let top=$('meBtn');
+ if(!top){top=el('button',{id:'meBtn',ariaLabel:'האזור שלי',onclick:()=>go('more')});document.querySelector('.top').append(top)}
+ top.replaceChildren(avatar(me.id));
+}
+
 const VIEWS={
+ more:moreView,
  money(v){v.append(...head('YOUR MONEY','הכסף שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(MONEYTABS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===money),onclick:()=>{money=k;render()}}))));MONEYVIEW[money](v)},
  home(v){const d=Math.round((new Date(CONFIG.start||'2027-01-15')-new Date(today()))/864e5),stops=all('stop','from').filter(inMe),next=stops.find(s=>(s.data.to||s.data.from||'9')>=today());
-  v.append(...head('YOUR NEXT GREAT STORY',`היי ${nameOf(me.id)}, ההרפתקה מתקרבת ✌️`,'כל התוכניות וכל הרגעים, במקום אחד.'));
+  v.append(el('h1',{className:'hi',textContent:`היי ${nameOf(me.id)} ✌️`}));
   v.append(dailyCard(),pushCard());
   const hero=el('div',{className:'hero'});hero.innerHTML=SCENE;
   if(CONFIG.photo){hero.firstChild.remove();hero.style.backgroundImage=`linear-gradient(#0002,#0007),url("${CONFIG.photo}")`}
-  hero.append(el('div',{textContent:'חברים. חופש. דרום אמריקה.'}),el('div',{className:'big'},'עוד רגע,',el('br'),'אנחנו שם.'),el('div',{textContent:next?'📍 '+next.data.place:''}),el('button',{textContent:'למסלול שלנו ↖',onclick:()=>go('route')}),
-   el('div',{className:'count row'},el('span',{className:'mut',textContent:d>0?'סופרים לאחור · ימים עד הטיסה':'אנחנו בטיול · יום'}),el('b',{textContent:d>0?d:1-d})));
-  v.append(hero,el('div',{className:'card row'},el('div',{style:'display:flex;gap:2px'},...people.map(p=>avatar(p.id))),el('button',{textContent:people.length+' חברים, טיול אחד ↖',onclick:()=>go('group')})));
-  v.append(el('h2',{textContent:'פחות סידורים, יותר חוויות'}),el('div',{className:'tiles'},...[['money','c0','הוצאה שלי',()=>{money='myexp';go('money')}],['route','c3','מסלול',()=>go('route')],['list','c2','משימות',()=>go('list')],['group','c1','הקבוצה',()=>go('group')]].map(([i,c,t,f])=>el('button',{onclick:f},el('i',{className:c},icon(i)),t))));
-  v.append(el('button',{className:'p wide',textContent:'📍 מה עושים כאן? אטרקציות ומשפטים',onclick:()=>{routeView='here';cityPick=null;go('route')}}));
-  v.append(el('div',{className:'row'},el('button',{className:'wide',textContent:'🗺️ מפת המסלול',onclick:()=>{routeView='map';go('route')}}),el('button',{className:'wide',textContent:'🆘 כרטיס חירום',onclick:()=>{routeView='sos';sosCountry=null;go('route')}})));
-  v.append(el('h2',{textContent:'הדרך שלנו'}),next?stopCard(next):empty('עוד אין יעדים. הוסיפו בלשונית המסלול.'));
-  v.append(el('h2',{textContent:'לפני שיוצאים לדרך'}),progress());
-  v.append(el('div',{className:'card dark'},el('h2',{textContent:'אוספים רגעים. לא רק יעדים.'}),el('div',{className:'mut',textContent:'הטיול הזה הוא הסיפור שלנו.'})))},
+  hero.append(el('div',{textContent:'חברים. חופש. דרום אמריקה.'}),el('div',{className:'big',textContent:'עוד רגע, אנחנו שם.'}),
+   el('div',{className:'count row'},el('span',{className:'mut',textContent:d>0?'ימים עד הטיסה':'אנחנו בטיול · יום'}),el('b',{textContent:d>0?d:1-d})));
+  v.append(hero,el('div',{className:'card'},tiles([['route','c3','מסלול',()=>go('route')],['map','c0','מפה',toRoute('map')],['here','c2','כאן ועכשיו',toRoute('here')],['sos','c1','חירום',toRoute('sos')],['list','c2','משימות',()=>go('list')],['bag','c0','ציוד',toMine('gear')],['doc','c3','מסמכים',toMine('docs')],['group','c1','הקבוצה',()=>go('group')]])));
+  v.append(el('h2',{textContent:'התחנה הבאה'}),next?stopCard(next):empty('עוד אין יעדים. הוסיפו בלשונית המסלול.'));
+  v.append(el('h2',{textContent:'לפני שיוצאים'}),progress())},
  route(v){routePage(v)},
- mine(v){v.append(...head('JUST FOR YOU','האזור שלי','רק אתם רואים את זה באפליקציה.'),el('div',{className:'chips'},...Object.entries(SUBS).map(([k,t])=>el('button',{textContent:t,ariaPressed:String(k===sub),onclick:()=>{sub=k;render()}}))));MINE[sub](v);v.append(el('div',{className:'row',style:'margin-top:24px'},el('button',{textContent:'מילוי השאלון שוב',onclick:()=>{step=0;answers={};render()}}),el('button',{textContent:'⬇ גיבוי הנתונים',onclick:backup}),push.state==='on'?el('button',{textContent:'🔔 בדיקת התראה',onclick:testPush}):''))},
+ mine(v){v.append(el('h1',{textContent:SUBS[sub]}));MINE[sub](v)},
  list(v){v.append(...head('READY, SET, GO','משימות','מי עושה מה לפני שיוצאים.'),add('item','משימה'),progress(),el('div',{className:'chips'},...['הכל','לפני הטיסה','אריזה','קניות'].map(t=>el('button',{textContent:t,ariaPressed:String(t===filter),onclick:()=>{filter=t;render()}}))));
   const l=all('item','type').filter(r=>filter==='הכל'||r.data.type===filter);if(!l.length)v.append(empty('אין כאן משימות.'));l.forEach(r=>v.append(taskCard(r)))},
  group(v){v.append(...head('BETTER TOGETHER','האנשים שעושים את הטיול','אינסוף סיפורים. צוות אחד.'),el('div',{className:'grid'},...people.map(p=>el('div',{className:'card'},avatar(p.id),el('h2',{textContent:p.username})))));
   v.append(el('h2',{textContent:'מה חדש אצלנו?'}),add('post','עדכון'));[...rows.filter(r=>r.kind==='post')].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).forEach(r=>v.append(card(r,nameOf(r.owner),'',el('div',{textContent:r.data.text}))))}
 };
 function render(){
- const v=$('view');if(!(me&&loaded&&step!==null&&v.dataset.step===String(step)))v.textContent='';$('nav').hidden=$('out').hidden=!me;
+ const v=$('view');if(!(me&&loaded&&step!==null&&v.dataset.step===String(step)))v.textContent='';$('nav').hidden=!me;$('out').hidden=true;if($('meBtn'))$('meBtn').hidden=!me;
  if(!me)return loginView(v);
  if(!loaded){v.append(empty('טוען…'));return}
  if(step!==null){$('nav').hidden=true;wizard(v);return}
  delete v.dataset.step;
  VIEWS[tab](v);
- if(tab==='home'||tab==='money')v.append(el('button',{className:'fab',textContent:'+ הוצאה',onclick:quick}));
- $('nav').replaceChildren(...Object.entries(TABS).map(([k,t])=>el('button',{ariaCurrent:k===tab?'page':'false',onclick:()=>go(k)},icon(k),t)));
+ if(['mine','list','group'].includes(tab))v.prepend(el('button',{className:'back',onclick:()=>go('more')},icon('prev'),'תפריט'));
+ navBar();
+ for(const c of v.querySelectorAll('.chips'))c.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});
 }
 let signup=false;
 function loginView(v){
@@ -687,7 +709,7 @@ async function load(){
  render();
 }
 function main(){
- document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}.map{height:58vh;border-radius:18px;overflow:hidden;border:1px solid var(--line);position:relative;z-index:0;direction:ltr;margin-top:10px}nav{z-index:6}.pin{background:#0d2e21;color:#c8ef72;border:2px solid #fff;border-radius:50%;font:700 13px/24px system-ui;text-align:center;box-shadow:0 2px 6px #0006}.pin.idea{background:#7a857f;color:#fff}.call{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;background:var(--bg)}.meter.ok{background:#d6edda;border-color:#9fd1aa}.meter.warn{background:#fde8b0;border-color:#e2b84a}.meter.bad{background:#b3412e;border-color:#b3412e;color:#fff}.meter .mut{color:inherit;opacity:.8}.meter .bar{background:#0002}.meter.bad .bar span{background:#fff}#toast{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;max-width:496px;margin:auto;z-index:20;white-space:pre-line;font-weight:700;border-radius:16px;padding:14px 16px;box-shadow:0 8px 24px #0004}#toast.ok{background:#0d2e21;color:#fff}#toast.warn{background:#fde8b0;color:#12281f}#toast.bad{background:#b3412e;color:#fff}'}));
+ document.head.append(el('style',{textContent:'.fab{position:fixed;left:16px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--lime);color:var(--deep);border:0;border-radius:30px;padding:14px 20px;font-weight:800;box-shadow:0 6px 18px #0004;z-index:5}button.wide{width:100%;margin:10px 0;padding:13px}.cols{display:flex;gap:3px;direction:ltr}.cols>div{flex:1;text-align:center}.cols span{display:flex;align-items:flex-end;height:110px}.cols i{display:block;width:100%;background:var(--deep);border-radius:4px 4px 0 0}.cols i.over{background:#b3412e}.cols small{font-size:10px;color:var(--mut)}a.btn{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:11px;padding:8px 12px;background:var(--card)}.map{height:58vh;border-radius:18px;overflow:hidden;border:1px solid var(--line);position:relative;z-index:0;direction:ltr;margin-top:10px}nav{z-index:6}.pin{background:#0d2e21;color:#c8ef72;border:2px solid #fff;border-radius:50%;font:700 13px/24px system-ui;text-align:center;box-shadow:0 2px 6px #0006}.pin.idea{background:#7a857f;color:#fff}.call{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;background:var(--bg)}.meter.ok{background:#d6edda;border-color:#9fd1aa}.meter.warn{background:#fde8b0;border-color:#e2b84a}.meter.bad{background:#b3412e;border-color:#b3412e;color:#fff}.meter .mut{color:inherit;opacity:.8}.meter .bar{background:#0002}.meter.bad .bar span{background:#fff}#toast{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;max-width:496px;margin:auto;z-index:20;white-space:pre-line;font-weight:700;border-radius:16px;padding:14px 16px;box-shadow:0 8px 24px #0004}#toast.ok{background:#0d2e21;color:#fff}#toast.warn{background:#fde8b0;color:#12281f}#toast.bad{background:#b3412e;color:#fff}main{padding-bottom:140px}.top{justify-content:space-between}#meBtn{border:0;background:none;padding:0}#meBtn[hidden]{display:none}h1.hi{font-size:24px;margin:0 0 4px}#view h2{font-size:17px;margin:22px 0 8px}#view .card{border-radius:20px;box-shadow:0 2px 10px #0d2e210d}#view .card.dark{box-shadow:none}#view button{min-height:40px;border-radius:13px}nav{inset-inline:14px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:492px;margin:auto;border:1px solid var(--line);border-radius:30px;padding:7px;background:#fffffff2;box-shadow:0 10px 30px #0d2e2133;align-items:center;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}nav button{border-radius:22px;padding:7px 0;min-width:0}nav button.plus{flex:0 0 50px;height:50px;margin:0 4px;border-radius:50%;background:var(--deep);color:var(--lime);align-items:center;justify-content:center}#view .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px;background:var(--sand);border-radius:18px;padding:5px}#view .chips::-webkit-scrollbar{display:none}#view .chips button{flex:1 0 auto;border:0;background:none;padding:7px 14px}#view .chips button[aria-pressed=true]{background:var(--deep);color:#fff}.menu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 4px}#view .menu button{border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:700;line-height:1.2;text-align:center}.menu i{width:50px;height:50px;border-radius:17px;display:flex;align-items:center;justify-content:center;font-style:normal}.hero{min-height:250px}.hero .big{font-size:30px}.count b{font-size:28px}#view .back{display:flex;align-items:center;gap:2px;border:0;background:none;padding:0;margin-bottom:10px;font-weight:700}#view h3.sec{font-size:13px;font-weight:700;color:var(--mut);margin:20px 6px 7px}.list{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden}#view .list button{display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:0;background:none;padding:10px 14px;min-height:54px;text-align:right;font-weight:500}#view .list button+button{border-top:1px solid var(--line)}.list button>span{flex:1}.list button>svg{width:18px;height:18px;color:var(--mut)}.list i{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex:none}.list i svg{width:19px;height:19px}#view .list button.red span{color:#b3412e}.profile{display:flex;align-items:center;gap:12px;margin:12px 6px 0}.profile strong,.profile small{display:block}.profile small{color:var(--mut);font-size:13px}.profile .av{width:46px;height:46px}'}));
  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
  if(!window.supabase||(CONFIG.url+CONFIG.key).includes('YOUR-')){status(window.supabase?'צריך למלא את config.js לפי ההוראות.':'אין חיבור. פתחו שוב עם אינטרנט.');return}
  sb=window.supabase.createClient(CONFIG.url,CONFIG.key);loadRates();
