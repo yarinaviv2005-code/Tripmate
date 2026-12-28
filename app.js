@@ -33,8 +33,32 @@ const KINDS={
  post:{shared:true,title:'עדכון לחברים',f:()=>[['text','מה חדש?','area',1]]}
 };
 
+// הוצאות נשמרות קודם בטלפון ועולות לשרת כשיש קליטה.
+const qKey=()=>'tm-queue-'+me.id;
+const getQ=()=>{try{return JSON.parse(localStorage.getItem(qKey()))||[]}catch{return []}};
+const setQ=q=>localStorage.setItem(qKey(),JSON.stringify(q));
+const queued=id=>getQ().some(x=>x.id===id);
+const withQ=list=>[...list,...getQ().filter(x=>!list.some(r=>r.id===x.id))];
+const newId=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+function addExpense(data){
+ const rec={id:newId(),kind:'myexp',shared:false,owner:me.id,data};
+ try{setQ([...getQ(),rec])}catch{return false}
+ rows=withQ(rows);render();flush();return true;
+}
+let flushing=false;
+async function flush(){
+ if(flushing||!me)return;flushing=true;let sent=0;const user=me.id;
+ try{for(const item of getQ()){
+  const {error}=await sb.from('records').insert(item);
+  if(me?.id!==user)break;
+  if(error&&error.code!=='23505')break;
+  setQ(getQ().filter(x=>x.id!==item.id));sent++}}catch{}
+ flushing=false;if(sent)load();
+}
+const storedUser=()=>{try{return JSON.parse(localStorage.getItem('sb-'+new URL(CONFIG.url).hostname.split('.')[0]+'-auth-token'))?.user||null}catch{return null}};
+const timeout=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),ms))]);
 function edit(kind,rec){
- if(offline){status('אין חיבור, אפשר רק לצפות.');return}
+ if(offline&&!(kind==='myexp'&&(!rec||queued(rec.id)))){status('אין חיבור, אפשר רק לצפות.');return}
  editing={kind,id:rec?.id};const v=rec?.data||{},f=$('form');f.textContent='';f.append(el('h2',{textContent:KINDS[kind].title}));
  for(const [k,label,type='text',req] of KINDS[kind].f()){
   if(type==='multi'){const box=el('div',{},el('div',{className:'mut',textContent:label}));
@@ -50,18 +74,22 @@ function edit(kind,rec){
  const err=el('div',{className:'mut',id:'err'});
  const bar=el('div',{className:'row'},el('button',{className:'p',textContent:'שמירה'}),el('button',{type:'button',textContent:'ביטול',onclick:()=>$('dlg').close()}));
  if(rec){let sure=false;bar.append(el('button',{type:'button',textContent:'מחיקה',onclick:async e=>{if(!sure){sure=true;e.target.textContent='בטוח? לחצו שוב';return}
+  if(queued(rec.id)){setQ(getQ().filter(x=>x.id!==rec.id));rows=rows.filter(r=>r.id!==rec.id);$('dlg').close();render();return}
   const {error}=await sb.from('records').delete().eq('id',rec.id);if(error){err.textContent='המחיקה נכשלה.';return}$('dlg').close();load()}}))}
  f.append(err,bar);$('dlg').showModal();
 }
 async function save(e){
  e.preventDefault();const {kind,id}=editing,fd=new FormData(e.target),data=Object.fromEntries(fd);
- if(['cash','myexp'].includes(kind)){data.amount=Number(data.amount);const rate=data.cur==='ILS'?1:Number(data.rate)||rates[data.cur];
+ if(['cash','myexp'].includes(kind)){data.amount=Number(data.amount);const old=rows.find(r=>r.id===id)?.data,kept=old&&old.cur===data.cur&&old.amount>0&&old.ils/old.amount;
+  const rate=data.cur==='ILS'?1:Number(data.rate)||kept||rates[data.cur];
   if(!(data.amount>0)||!(rate>0)){$('err').textContent='צריך סכום חיובי, ולמטבע זר גם שער המרה.';return}data.ils=data.amount*rate}
  if(kind==='stay'){data.stop=rows.find(r=>r.id===id)?.data.stop||stopId;if(data.to<=data.from){$('err').textContent='הצ\'ק-אאוט צריך להיות אחרי הצ\'ק-אין.';return}}
  if(kind==='stop'&&data.from&&data.to&&data.to<data.from){$('err').textContent='תאריך הסיום לפני ההתחלה.';return}
  if(kind==='stop'||kind==='move'){const w=fd.getAll('who');if(!w.length){$('err').textContent='בחרו לפחות משתתף אחד.';return}if(w.length<people.length)data.who=w;else delete data.who}
  if(kind==='budget'){data.total=Number(data.total);data.reserve=Number(data.reserve)||0;if(!(data.total>data.reserve)||data.to<data.from){$('err').textContent='בדקו את הסכומים והתאריכים.';return}}
  if(['gear','item','mytask','vax','wish'].includes(kind)){const old=rows.find(r=>r.id===id);if(old)data.done=old.data.done}
+ if(kind==='myexp'&&!id){if(!addExpense(data)){$('err').textContent='אין מקום לשמור בטלפון.';return}$('dlg').close();budgetAlert(data);return}
+ if(id&&queued(id)){setQ(getQ().map(x=>x.id===id?{...x,data}:x));rows=rows.map(r=>r.id===id?{...r,data}:r);$('dlg').close();render();flush();return}
  const q=id?sb.from('records').update({data}).eq('id',id):sb.from('records').insert({kind,data,shared:KINDS[kind].shared,owner:me.id});
  const {error}=await q;if(error){$('err').textContent='השמירה נכשלה. בדקו את החיבור.';return}$('dlg').close();await load();if(kind==='myexp')budgetAlert(data);
 }
@@ -129,7 +157,6 @@ const MONEYTABS={budget:'תקציב',myexp:'הוצאות',stats:'סיכומים'
 const stopOn=d=>[...all('stop','from').filter(inMe)].reverse().find(s=>s.data.from&&s.data.from<=d&&d<=(s.data.to||s.data.from));
 const daily=r=>r.data.type!=='חד-פעמית (טיסה, ציוד)';
 function quick(){
- if(offline){status('אין חיבור, אפשר רק לצפות.');return}
  editing=null;const f=$('form');f.textContent='';let cat='אוכל',busy=false;
  let cur;try{cur=localStorage.getItem('trip-cur')}catch{}
  const here=stopOn(today());cur=here?(COST[here.data.country]||COST['אחר'])[1]:cur||'ILS';
@@ -144,9 +171,8 @@ function quick(){
   if(!(rate>0)){err.textContent='אין שער למטבע הזה. בחרו ILS או הוסיפו מלשונית ההוצאות.';return}
   if(busy)return;busy=true;
   const data={what:what.value.trim()||cat,cat,type:'יומיומית',amount:n,cur:sel.value,rate:'',ils:n*rate,date:today()};
-  const {error}=await sb.from('records').insert({kind:'myexp',shared:false,owner:me.id,data});
-  if(error){busy=false;err.textContent='השמירה נכשלה. בדקו את החיבור.';return}
-  try{localStorage.setItem('trip-cur',sel.value)}catch{}$('dlg').close();await load();budgetAlert(data)}});
+  if(!addExpense(data)){busy=false;err.textContent='אין מקום לשמור בטלפון.';return}
+  try{localStorage.setItem('trip-cur',sel.value)}catch{}$('dlg').close();budgetAlert(data)}});
  amount.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok.click()}};
  f.append(el('h2',{textContent:'הוצאה מהירה'}),amount,conv,el('label',{},'מטבע',sel),chips,el('label',{},'על מה',what),err,el('div',{className:'row'},ok,el('button',{type:'button',textContent:'ביטול',onclick:()=>$('dlg').close()})));
  $('dlg').showModal();amount.focus();
@@ -685,6 +711,7 @@ function render(){
  delete v.dataset.step;
  VIEWS[tab](v);
  if(['mine','list','group'].includes(tab))v.prepend(el('button',{className:'back',onclick:()=>go('more')},icon('prev'),'תפריט'));
+ const waiting=getQ().length;if(waiting)v.prepend(el('div',{className:'card mut',textContent:'⏳ '+(waiting===1?'הוצאה אחת שמורה בטלפון ותעלה':waiting+' הוצאות שמורות בטלפון ויעלו')+' כשתהיה קליטה.'}));
  navBar();
  for(const c of v.querySelectorAll('.chips'))c.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});
 }
@@ -700,12 +727,18 @@ function loginView(v){
   el('button',{textContent:signup?'יש לי כבר משתמש':'משתמש חדש? הרשמה',onclick:()=>{signup=!signup;status('');render()}}));
 }
 const cacheKey=()=>'trip-cache-'+me.id;
+let loadSeq=0;
+const readCache=()=>{try{const c=JSON.parse(localStorage.getItem(cacheKey()));if(!c)return false;people=c.people;rows=withQ(c.rows);loaded=true;return true}catch{return false}};
 async function load(){
- const user=me.id;
- const [a,b]=await Promise.all([sb.from('profiles').select('*').order('username'),sb.from('records').select('*').limit(5000)]);
- if(me?.id!==user)return;
- if(a.error||b.error){offline=true;try{const c=JSON.parse(localStorage.getItem(cacheKey()));if(c){people=c.people;rows=c.rows;loaded=true;status('אין חיבור. מוצג המידע האחרון שנשמר.')}else status('אין חיבור.')}catch{status('אין חיבור.')}}
- else{offline=false;people=a.data;rows=b.data;loaded=true;status('');try{localStorage.setItem(cacheKey(),JSON.stringify({people,rows}))}catch{}syncDocs();syncPush();syncWallet();if(step===null&&!rows.some(r=>r.kind==='onboard'&&r.owner===me.id)){startWizard();return}}
+ const user=me.id,seq=++loadSeq;
+ if(!loaded&&readCache())render();
+ let a,b;
+ try{[a,b]=await timeout((async()=>{const {data}=await sb.auth.getSession();if(!data.session)throw new Error('no session');
+  return Promise.all([sb.from('profiles').select('*').order('username'),sb.from('records').select('*').limit(5000)])})(),10000)}
+ catch(error){a={error}}
+ if(me?.id!==user||seq!==loadSeq)return;
+ if(a.error||b.error){offline=true;status(readCache()?'אין חיבור. מוצג המידע האחרון שנשמר.':'אין חיבור.')}
+ else{offline=false;people=a.data;rows=withQ(b.data);loaded=true;status('');try{localStorage.setItem(cacheKey(),JSON.stringify({people,rows:b.data}))}catch{}flush();syncDocs();syncPush();syncWallet();if(step===null&&!rows.some(r=>r.kind==='onboard'&&r.owner===me.id)){startWizard();return}}
  render();
 }
 function main(){
@@ -714,9 +747,14 @@ function main(){
  if(!window.supabase||(CONFIG.url+CONFIG.key).includes('YOUR-')){status(window.supabase?'צריך למלא את config.js לפי ההוראות.':'אין חיבור. פתחו שוב עם אינטרנט.');return}
  sb=window.supabase.createClient(CONFIG.url,CONFIG.key);loadRates();
  $('form').onsubmit=save;
- $('out').onclick=async()=>{await disablePush();push.state='?';try{localStorage.removeItem(cacheKey())}catch{}try{await caches.delete(DOCS)}catch{}await sb.auth.signOut({scope:'local'})};
- sb.auth.onAuthStateChange((_,s)=>setTimeout(()=>{const u=s?.user||null;if(u?.id===me?.id&&(loaded||!u)){if(!u)render();return}
+ $('out').onclick=async()=>{
+  if(offline||!navigator.onLine){toast('אפשר לצאת רק כשיש קליטה.','bad');return}
+  const n=getQ().length;
+  if(!confirm((n?n+' הוצאות עוד לא עלו לשרת. הן יישארו בטלפון עד הכניסה הבאה.\n':'')+'לצאת? המסמכים השמורים יימחקו מהטלפון, וכדי להיכנס שוב צריך אינטרנט.'))return;
+  await disablePush();push.state='?';try{localStorage.removeItem(cacheKey())}catch{}try{await caches.delete(DOCS)}catch{}await sb.auth.signOut({scope:'local'})};
+ sb.auth.onAuthStateChange((_,s)=>setTimeout(()=>{const u=s?.user||storedUser();if(u?.id===me?.id&&(loaded||!u)){if(!u)render();return}
   me=u;loaded=false;step=null;rows=[];people=[];$('dlg').close();render();if(me)load()},0));
+ const known=storedUser();if(known){me=known;render();load()}
  addEventListener('online',()=>me&&load());
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me&&!$('dlg').open)load()});
 }
